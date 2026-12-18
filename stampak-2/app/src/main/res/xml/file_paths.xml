@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="stamp_cache" path="." />
+    <files-path name="stamp_files" path="." />
+    <external-files-path name="stamp_external" path="." />
+</paths>
