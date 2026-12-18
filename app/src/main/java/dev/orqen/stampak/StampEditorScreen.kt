@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -54,6 +55,7 @@ private val LineSoft = Color(0xFFE2DACB)
  * หน้าจอแก้ไขแสตมป์: ทุกช่องใน StampModel แก้ได้จากที่นี่
  * ข้อความที่ยังไม่ถูกต้องจะไม่ถูกบันทึกลงภาพ จนกว่าพิกัดจะเป็นตัวเลขในช่วงที่ใช้ได้
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StampEditorScreen(
     model: StampModel,

@@ -169,7 +169,7 @@ object StampBitmapRenderer {
             val shade = Paint().apply {
                 shader = LinearGradient(
                     0f, 0f, 0f, HEIGHT.toFloat(),
-                    intArrayOf(0x55000000, 0x22000000, 0x88000000),
+                    intArrayOf(0x55000000, 0x22000000, 0x88000000.toInt()),
                     floatArrayOf(0f, 0.5f, 1f),
                     Shader.TileMode.CLAMP
                 )
@@ -193,7 +193,7 @@ object StampBitmapRenderer {
         lat: Double,
         lng: Double,
         zoom: Int,
-        style: MapStyle,
+        mapStyle: MapStyle,
         accent: Int
     ) {
         val repository = MapTileRepository(context)
@@ -212,28 +212,30 @@ object StampBitmapRenderer {
             addRoundRect(rect, 42f, 42f, Path.Direction.CW)
         }
         canvas.clipPath(clip)
-        val baseColor = when (style) {
+        val baseColor = when (mapStyle) {
             MapStyle.STANDARD -> 0xFFE7E3D8.toInt()
             MapStyle.NIGHT -> 0xFF182233.toInt()
             MapStyle.RETRO -> 0xFFEADCC2.toInt()
         }
-        val gridColor = when (style) {
+        val gridColor = when (mapStyle) {
             MapStyle.STANDARD -> 0xFFCBC6B9.toInt()
             MapStyle.NIGHT -> 0xFF2E3D55.toInt()
             MapStyle.RETRO -> 0xFFC8B18C.toInt()
         }
         canvas.drawRect(rect, Paint().apply { color = baseColor })
+        val nightMatrix = ColorMatrix().apply {
+            setSaturation(0.35f)
+            postConcat(ColorMatrix().apply { setScale(0.48f, 0.58f, 0.82f, 1f) })
+        }
+        val retroMatrix = ColorMatrix().apply {
+            setSaturation(0.60f)
+            postConcat(ColorMatrix().apply { setScale(1.06f, 0.94f, 0.78f, 1f) })
+        }
         val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = when (style) {
+            colorFilter = when (mapStyle) {
                 MapStyle.STANDARD -> null
-                MapStyle.NIGHT -> ColorMatrixColorFilter(ColorMatrix().apply {
-                    setSaturation(0.35f)
-                    postScale(0.48f, 0.58f, 0.82f, 1f)
-                })
-                MapStyle.RETRO -> ColorMatrixColorFilter(ColorMatrix().apply {
-                    setSaturation(0.60f)
-                    postScale(1.06f, 0.94f, 0.78f, 1f)
-                })
+                MapStyle.NIGHT -> ColorMatrixColorFilter(nightMatrix)
+                MapStyle.RETRO -> ColorMatrixColorFilter(retroMatrix)
             }
         }
         val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -257,7 +259,7 @@ object StampBitmapRenderer {
                 }
             }
         }
-        if (style == MapStyle.NIGHT) {
+        if (mapStyle == MapStyle.NIGHT) {
             canvas.drawRect(rect, Paint().apply { color = 0x22000000 })
         }
 
