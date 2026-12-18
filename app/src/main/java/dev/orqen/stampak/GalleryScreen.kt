@@ -231,27 +231,41 @@ suspend fun renderRecordBitmap(
     record: PhotoRecord,
     settings: AppSettings,
     language: AppLanguage,
-    maxDimension: Int = 2400
+    maxDimension: Int = 0
 ): Bitmap? {
-    val source = withContext(Dispatchers.IO) { PhotoRepository.loadOriginalBitmap(record, maxDimension) } ?: return null
-    val (w, h) = PhotoRepository.scaledTargetSize(source.width, source.height, settings.exportResolution)
-    return withContext(Dispatchers.Default) {
-        StampBitmapRenderer.render(context, record.editable, source, w, h, language)
+    val loadSize = if (maxDimension > 0) maxDimension else when (settings.exportResolution) {
+        ExportResolution.ORIGINAL, ExportResolution.K4K -> 4096
+        ExportResolution.K2 -> 2560
+        ExportResolution.FULL_HD -> 1920
+    }
+    val source = withContext(Dispatchers.IO) { PhotoRepository.loadOriginalBitmap(record, loadSize) } ?: return null
+    return try {
+        val (w, h) = PhotoRepository.scaledTargetSize(source.width, source.height, settings.exportResolution)
+        withContext(Dispatchers.Default) {
+            StampBitmapRenderer.render(context, record.editable, source, w, h, language)
+        }
+    } finally {
+        // ภาพต้นฉบับที่ decode ไว้ใช้แค่เรนเดอร์รอบนี้ คืนหน่วยความจำทันที
+        if (!source.isRecycled) source.recycle()
     }
 }
 
 suspend fun shareRecord(context: Context, record: PhotoRecord, settings: AppSettings): String {
-    val bitmap = renderRecordBitmap(context, record, settings, settings.language, 2400)
+    val bitmap = renderRecordBitmap(context, record, settings, settings.language)
         ?: return "ไม่พบภาพต้นฉบับ"
-    return runCatching {
-        val uri = withContext(Dispatchers.IO) {
-            MediaUtils.writeShareFile(context, bitmap, settings.exportFormat, settings.exportQuality)
-        }
-        withContext(Dispatchers.Main) {
-            MediaUtils.launchShare(context, uri, settings.exportFormat.mimeType)
-        }
-        "เปิดหน้าต่างแชร์แล้ว"
-    }.getOrElse { "แชร์ไม่สำเร็จ: ${it.message}" }
+    return try {
+        runCatching {
+            val uri = withContext(Dispatchers.IO) {
+                MediaUtils.writeShareFile(context, bitmap, settings.exportFormat, settings.exportQuality)
+            }
+            withContext(Dispatchers.Main) {
+                MediaUtils.launchShare(context, uri, settings.exportFormat.mimeType)
+            }
+            "เปิดหน้าต่างแชร์แล้ว"
+        }.getOrElse { "แชร์ไม่สำเร็จ: ${it.message}" }
+    } finally {
+        if (!bitmap.isRecycled) bitmap.recycle()
+    }
 }
 
 private fun formatTime(millis: Long): String =

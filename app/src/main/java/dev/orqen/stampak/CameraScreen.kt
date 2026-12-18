@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraControl
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
@@ -51,7 +52,10 @@ import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 @Composable
 fun CameraScreen(
@@ -147,50 +151,76 @@ fun CameraScreen(
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
-    var cameraControl by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
+    var cameraControl by remember { mutableStateOf<CameraControl?>(null) }
+    val previewView = remember(context) {
+        PreviewView(context).apply {
+            scaleType = PreviewView.ScaleType.FIT_CENTER
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+
+    DisposableEffect(previewView) {
+        previewView.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP && cameraControl != null) {
+                runCatching {
+                    val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                    cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+                }
+            }
+            true
+        }
+        onDispose { previewView.setOnTouchListener(null) }
+    }
+
+    // ผูกกล้องครั้งเดียวต่อการเปลี่ยนเลนส์ ไม่ผูกใหม่ทุกเฟรมหรือทุกวินาที
+    LaunchedEffect(hasCamera, lensFacing, settings.cameraQuality, lifecycleOwner) {
+        if (!hasCamera) return@LaunchedEffect
+        runCatching {
+            val cameraProvider = awaitCameraProvider(context)
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+            val capture = ImageCapture.Builder()
+                .apply {
+                    when (settings.cameraQuality) {
+                        CameraQuality.STANDARD -> setTargetResolution(android.util.Size(1280, 960))
+                        CameraQuality.HIGH -> setTargetResolution(android.util.Size(1920, 1440))
+                        CameraQuality.MAX -> Unit
+                    }
+                }
+                .build()
+            cameraProvider.unbindAll()
+            val camera = cameraProvider.bindToLifecycle(
+                lifecycleOwner,
+                CameraSelector.Builder().requireLensFacing(lensFacing).build(),
+                preview,
+                capture
+            )
+            imageCapture = capture
+            cameraControl = camera.cameraControl
+            camera.cameraControl.enableTorch(torchOn)
+            camera.cameraControl.setLinearZoom(zoom.coerceIn(0f, 1f))
+            capture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        }.onFailure { status = "เปิดกล้องไม่สำเร็จ: ${it.message}" }
+    }
+
+    LaunchedEffect(flashOn) {
+        runCatching {
+            imageCapture?.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        }
+    }
+
+    LaunchedEffect(torchOn) {
+        runCatching { cameraControl?.enableTorch(torchOn) }
+    }
+
+    LaunchedEffect(zoom) {
+        runCatching { cameraControl?.setLinearZoom(zoom.coerceIn(0f, 1f)) }
+    }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (hasCamera) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    PreviewView(ctx).apply {
-                        scaleType = PreviewView.ScaleType.FIT_CENTER
-                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    }
-                },
-                update = { view ->
-                    view.setOnTouchListener { _, event ->
-                        if (event.action == android.view.MotionEvent.ACTION_UP && cameraControl != null) {
-                            runCatching {
-                                val point = view.meteringPointFactory.createPoint(event.x, event.y)
-                                cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
-                            }
-                        }
-                        true
-                    }
-                    val future = ProcessCameraProvider.getInstance(context)
-                    future.addListener({
-                        runCatching {
-                            val cameraProvider = future.get()
-                            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
-                            val capture = ImageCapture.Builder()
-                                .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
-                                .build()
-                            cameraProvider.unbindAll()
-                            val camera = cameraProvider.bindToLifecycle(
-                                lifecycleOwner,
-                                CameraSelector.Builder().requireLensFacing(lensFacing).build(),
-                                preview,
-                                capture
-                            )
-                            imageCapture = capture
-                            cameraControl = camera.cameraControl
-                            camera.cameraControl.setLinearZoom(zoom.coerceIn(0f, 1f))
-                            camera.cameraControl.enableTorch(torchOn)
-                        }.onFailure { status = "เปิดกล้องไม่สำเร็จ: ${it.message}" }
-                    }, ContextCompat.getMainExecutor(context))
-                }
+                factory = { previewView }
             )
             StampPreview(
                 model = previewModel,
@@ -296,12 +326,25 @@ fun CameraScreen(
                     modifier = Modifier.size(78.dp).clip(CircleShape),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White)
                 ) { Text(if (busy) "…" else "ถ่าย", color = Color.Black) }
-                TextButton(onClick = {
-                    torchOn = !torchOn
-                    scope.launch { runCatching { cameraControl?.enableTorch(torchOn) } }
-                }) { Text(if (torchOn) "ไฟฉายเปิด" else "ไฟฉายปิด", color = Color.White) }
+                TextButton(onClick = { torchOn = !torchOn }) {
+                    Text(if (torchOn) "ไฟฉายเปิด" else "ไฟฉายปิด", color = Color.White)
+                }
                 TextButton(onClick = onOpenGallery) { Text("รูป", color = Color.White) }
             }
         }
     }
 }
+
+/** รอ ProcessCameraProvider โดยไม่บล็อก Main Thread */
+private suspend fun awaitCameraProvider(context: android.content.Context): ProcessCameraProvider =
+    suspendCancellableCoroutine { continuation ->
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener(
+            {
+                runCatching { future.get() }
+                    .onSuccess { provider -> if (continuation.isActive) continuation.resume(provider) }
+                    .onFailure { error -> if (continuation.isActive) continuation.resumeWithException(error) }
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+    }

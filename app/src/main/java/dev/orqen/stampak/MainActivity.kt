@@ -144,8 +144,16 @@ private fun StampakApp() {
         }
     }
 
-    val sampleModel = remember(settings.language) {
-        StampFormat.refreshTimestamp(StampModel(), settings.language)
+    val sampleModel = remember(settings.language, settings.datePattern, settings.timePattern, settings.yearEra) {
+        StampFormat.withTimestamp(
+            model = StampModel(caption = if (settings.language == AppLanguage.TH) "ตัวอย่างรูปแบบแสตมป์" else "Stamp template preview"),
+            millis = System.currentTimeMillis(),
+            language = settings.language,
+            datePattern = settings.datePattern,
+            timePattern = settings.timePattern,
+            yearEra = settings.yearEra,
+            timezoneId = java.util.TimeZone.getDefault().id
+        )
     }
 
     Scaffold(
@@ -303,6 +311,7 @@ private fun RecordEditorScreen(
             photo = photo,
             statusMessage = status,
             busy = busy,
+            language = settings.language,
             onModelChange = { model = it },
             onTakePhoto = {
                 status = "ภาพที่บันทึกแล้วจะไม่ถูกเขียนทับ ใช้การนำเข้าภาพใหม่หากต้องการเปลี่ยนภาพต้นฉบับ"
@@ -332,20 +341,40 @@ private fun RecordEditorScreen(
                                     summary = "แก้ไขข้อมูลแสตมป์และส่งออกภาพใหม่จากภาพต้นฉบับ",
                                     templateId = settings.defaultTemplateId.takeIf { record.watermarkTemplateId != it }
                                 )
-                                val original = PhotoRepository.loadOriginalBitmap(record, 2400)
-                                val output = StampBitmapRenderer.renderOverlay(
+                                val original = PhotoRepository.loadOriginalBitmap(record, 3200)
+                                val (outW, outH) = if (original != null) {
+                                    PhotoRepository.scaledTargetSize(original.width, original.height, settings.exportResolution)
+                                } else {
+                                    1200 to 1600
+                                }
+                                val output = StampBitmapRenderer.render(
                                     context = context.applicationContext,
                                     model = snapshot,
-                                    base = original,
+                                    source = original,
+                                    width = outW,
+                                    height = outH,
                                     language = settings.language
                                 )
                                 try {
-                                    MediaUtils.saveBitmapToGallery(context.applicationContext, output)
+                                    val exported = MediaUtils.writeExportFile(
+                                        context = context.applicationContext,
+                                        bitmap = output,
+                                        format = settings.exportFormat,
+                                        quality = settings.exportQuality,
+                                        baseName = "stampak_${saved.photoId}"
+                                    )
+                                    MediaUtils.saveBitmapToGallery(
+                                        context = context.applicationContext,
+                                        bitmap = output,
+                                        format = settings.exportFormat,
+                                        quality = settings.exportQuality,
+                                        displayName = exported.nameWithoutExtension + "_gallery"
+                                    )
+                                    PhotoRepository.setExportedPath(context.applicationContext, saved, exported.absolutePath)
                                 } finally {
                                     output.recycle()
                                     original?.recycle()
                                 }
-                                saved
                             }
                         }
                         busy = false
@@ -369,15 +398,27 @@ private fun RecordEditorScreen(
                         busy = true
                         val outcome = withContext(Dispatchers.IO) {
                             runCatching {
-                                val original = PhotoRepository.loadOriginalBitmap(record, 2400)
-                                val output = StampBitmapRenderer.renderOverlay(
+                                val original = PhotoRepository.loadOriginalBitmap(record, 3200)
+                                val (outW, outH) = if (original != null) {
+                                    PhotoRepository.scaledTargetSize(original.width, original.height, settings.exportResolution)
+                                } else {
+                                    1200 to 1600
+                                }
+                                val output = StampBitmapRenderer.render(
                                     context = context.applicationContext,
                                     model = snapshot,
-                                    base = original,
+                                    source = original,
+                                    width = outW,
+                                    height = outH,
                                     language = settings.language
                                 )
                                 try {
-                                    MediaUtils.writeShareFile(context.applicationContext, output)
+                                    MediaUtils.writeShareFile(
+                                        context = context.applicationContext,
+                                        bitmap = output,
+                                        format = settings.exportFormat,
+                                        quality = settings.exportQuality
+                                    )
                                 } finally {
                                     output.recycle()
                                     original?.recycle()
@@ -386,7 +427,7 @@ private fun RecordEditorScreen(
                         }
                         busy = false
                         outcome.onSuccess { uri ->
-                            runCatching { MediaUtils.launchShare(context, uri) }
+                            runCatching { MediaUtils.launchShare(context, uri, settings.exportFormat.mimeType) }
                                 .onFailure {
                                     status = "เปิดหน้าจอแชร์ไม่สำเร็จ: ${it.message ?: "ไม่ทราบสาเหตุ"}"
                                 }

@@ -38,6 +38,33 @@ fun TemplatesScreen(
         StampFormat.refreshTimestamp(sampleModel, settings.language)
     }
     LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            val isThai = settings.language == AppLanguage.TH
+            Button(
+                onClick = {
+                    val nextNumber = templates.count { !it.builtIn } + 1
+                    val saved = AppPreferences.saveCustomTemplate(
+                        context,
+                        StampTemplate(
+                            id = "",
+                            nameTh = "เทมเพลตของฉัน $nextNumber",
+                            nameEn = "My template $nextNumber",
+                            builtIn = false,
+                            visuals = previewModel
+                        )
+                    )
+                    onTemplatesChanged()
+                    onSettingsChanged(settings.copy(defaultTemplateId = saved.id))
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isThai) "บันทึกสไตล์ปัจจุบันเป็นเทมเพลตของฉัน" else "Save current style as my template",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
         items(templates, key = { it.id }) { template ->
             val isDefault = template.id == settings.defaultTemplateId
             Column(

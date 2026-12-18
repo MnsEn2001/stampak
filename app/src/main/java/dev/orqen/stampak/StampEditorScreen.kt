@@ -19,9 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -37,12 +37,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.roundToInt
 
 private val InkColor = Color(0xFF1F2937)
@@ -52,10 +49,9 @@ private val SoftPanel = Color(0xFFFFFBF4)
 private val LineSoft = Color(0xFFE2DACB)
 
 /**
- * หน้าจอแก้ไขแสตมป์: ทุกช่องใน StampModel แก้ได้จากที่นี่
- * ข้อความที่ยังไม่ถูกต้องจะไม่ถูกบันทึกลงภาพ จนกว่าพิกัดจะเป็นตัวเลขในช่วงที่ใช้ได้
+ * หน้าจอแก้ไขแสตมป์: แก้ไขได้ทั้งข้อความ วันที่ เวลา พิกัด ที่อยู่ แผนที่ และรูปแบบ
+ * ค่าที่กรอกในช่องวันที่/เวลาจะถูกแปลงกลับเป็น timestamp จริงเพื่อให้วันในสัปดาห์ตรงเสมอ
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StampEditorScreen(
     model: StampModel,
@@ -67,15 +63,29 @@ fun StampEditorScreen(
     onPickPhoto: () -> Unit,
     onClearPhoto: () -> Unit,
     onSave: () -> Unit,
-    onShare: () -> Unit
+    onShare: () -> Unit,
+    language: AppLanguage = AppLanguage.TH
 ) {
     val parsedLat = parseLatitude(model.latText)
     val parsedLng = parseLongitude(model.lngText)
     val coordinatesValid = parsedLat != null && parsedLng != null
     val accent = Color(model.accentArgb.toInt())
-    val now = Date()
-    val dateFormat = SimpleDateFormat("dd.MM.yyyy", Locale.US)
-    val timeFormat = SimpleDateFormat("HH:mm", Locale.US)
+    val th = language == AppLanguage.TH
+
+    fun setTimestampNow() {
+        val now = System.currentTimeMillis()
+        onModelChange(
+            StampFormat.withTimestamp(
+                model = model,
+                millis = now,
+                language = language,
+                datePattern = model.datePattern,
+                timePattern = model.timePattern,
+                yearEra = model.yearEra,
+                timezoneId = model.timezoneId
+            )
+        )
+    }
 
     Column(modifier = Modifier.fillMaxSize().background(PaperBackground)) {
         LazyColumn(
@@ -93,7 +103,7 @@ fun StampEditorScreen(
                         letterSpacing = 2.sp
                     )
                     Text(
-                        text = "สร้างแสตมป์จากรูปของคุณ ปรับได้ทุกจุด",
+                        text = if (th) "สร้างแสตมป์จากรูปของคุณ ปรับได้ทุกจุด" else "Turn your photo into a stamp, edit anything",
                         color = MutedInk,
                         fontSize = 12.sp
                     )
@@ -111,7 +121,8 @@ fun StampEditorScreen(
                     ) {
                         StampPreview(
                             model = model,
-                            photo = photo,
+                            source = photo,
+                            language = language,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -127,7 +138,7 @@ fun StampEditorScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("ถ่ายรูป", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text(if (th) "ถ่ายรูป" else "Camera", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = onPickPhoto,
@@ -135,11 +146,11 @@ fun StampEditorScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("เลือกรูป", color = InkColor, fontWeight = FontWeight.Bold)
+                            Text(if (th) "เลือกรูป" else "Pick photo", color = InkColor, fontWeight = FontWeight.Bold)
                         }
                         if (photo != null) {
                             TextButton(onClick = onClearPhoto, enabled = !busy) {
-                                Text("ลบรูป", color = Color(0xFFB0493A), fontWeight = FontWeight.Bold)
+                                Text(if (th) "ลบรูป" else "Remove", color = Color(0xFFB0493A), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -160,95 +171,165 @@ fun StampEditorScreen(
             }
 
             item {
-                SectionCard(title = "ข้อความบนแสตมป์") {
-                    OutlinedTextField(
-                        value = model.title,
-                        onValueChange = { onModelChange(model.copy(title = it)) },
-                        label = { Text("ชื่อสถานที่") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = model.place,
-                        onValueChange = { onModelChange(model.copy(place = it)) },
-                        label = { Text("จังหวัด / ประเทศ") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = model.caption,
-                        onValueChange = { onModelChange(model.copy(caption = it)) },
-                        label = { Text("คำบรรยายสั้น ๆ") },
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                SectionCard(title = if (th) "ข้อความบนแสตมป์" else "Stamp text") {
+                    Field(model.title, if (th) "ชื่อสถานที่" else "Place title") { onModelChange(model.copy(title = it)) }
+                    Field(model.place, if (th) "จังหวัด / ประเทศ" else "Province / Country") {
+                        onModelChange(model.copy(place = it))
+                    }
+                    Field(model.caption, if (th) "คำบรรยายสั้น ๆ" else "Short caption") {
+                        onModelChange(model.copy(caption = it))
+                    }
+                    Field(model.company, if (th) "ชื่อบริษัท" else "Company") { onModelChange(model.copy(company = it)) }
+                    Field(model.employee, if (th) "ชื่อพนักงาน" else "Employee") { onModelChange(model.copy(employee = it)) }
+                    Field(model.jobDetail, if (th) "รายละเอียดงาน" else "Job detail") {
+                        onModelChange(model.copy(jobDetail = it))
+                    }
+                    Field(model.note, if (th) "หมายเหตุ" else "Note") { onModelChange(model.copy(note = it)) }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Pill(if (th) "ชื่อสถานที่" else "Title", model.showTitle, accent) {
+                            onModelChange(model.copy(showTitle = !model.showTitle))
+                        }
+                        Pill(if (th) "จังหวัด" else "Province", model.showPlace, accent) {
+                            onModelChange(model.copy(showPlace = !model.showPlace))
+                        }
+                        Pill(if (th) "คำบรรยาย" else "Caption", model.showCaption, accent) {
+                            onModelChange(model.copy(showCaption = !model.showCaption))
+                        }
+                        Pill(if (th) "บริษัท" else "Company", model.showCompany, accent) {
+                            onModelChange(model.copy(showCompany = !model.showCompany))
+                        }
+                        Pill(if (th) "พนักงาน" else "Employee", model.showEmployee, accent) {
+                            onModelChange(model.copy(showEmployee = !model.showEmployee))
+                        }
+                        Pill(if (th) "รายละเอียดงาน" else "Job", model.showJobDetail, accent) {
+                            onModelChange(model.copy(showJobDetail = !model.showJobDetail))
+                        }
+                        Pill(if (th) "หมายเหตุ" else "Note", model.showNote, accent) {
+                            onModelChange(model.copy(showNote = !model.showNote))
+                        }
+                    }
                 }
             }
 
             item {
-                SectionCard(title = "วันที่และเวลา") {
+                SectionCard(title = if (th) "วันที่และเวลา" else "Date and time") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = model.dateText,
-                            onValueChange = { onModelChange(model.copy(dateText = it)) },
-                            label = { Text("วันที่") },
+                            onValueChange = { onModelChange(StampFormat.withEditedDateText(model, it, language)) },
+                            label = { Text(if (th) "วันที่" else "Date") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
                             value = model.timeText,
-                            onValueChange = { onModelChange(model.copy(timeText = it)) },
-                            label = { Text("เวลา") },
+                            onValueChange = { onModelChange(StampFormat.withEditedTimeText(model, it, language)) },
+                            label = { Text(if (th) "เวลา" else "Time") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (model.weekdayText.isNotBlank()) {
+                        Text(
+                            text = (if (th) "วันในสัปดาห์: " else "Weekday: ") + model.weekdayText,
+                            color = MutedInk,
+                            fontSize = 12.sp
                         )
                     }
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Pill(
-                            text = "วันนี้",
-                            selected = false,
-                            accent = accent,
-                            onClick = { onModelChange(model.copy(dateText = dateFormat.format(now))) }
-                        )
-                        Pill(
-                            text = "เวลานี้",
-                            selected = false,
-                            accent = accent,
-                            onClick = { onModelChange(model.copy(timeText = timeFormat.format(now))) }
-                        )
-                        Pill(
-                            text = "วันนี้ + เวลานี้",
-                            selected = false,
-                            accent = accent,
-                            onClick = {
-                                onModelChange(
-                                    model.copy(
-                                        dateText = dateFormat.format(now),
-                                        timeText = timeFormat.format(now)
-                                    )
+                        Pill(if (th) "วันนี้ + เวลานี้" else "Now", false, accent) { setTimestampNow() }
+                        Pill(if (th) "สลับ พ.ศ./ค.ศ." else "Switch era", model.yearEra == YearEra.BE, accent) {
+                            val millis = model.timestampMillis ?: System.currentTimeMillis()
+                            val era = if (model.yearEra == YearEra.BE) YearEra.CE else YearEra.BE
+                            onModelChange(
+                                StampFormat.withTimestamp(
+                                    model = model.copy(timestampMillis = millis),
+                                    millis = millis,
+                                    language = language,
+                                    datePattern = model.datePattern,
+                                    timePattern = model.timePattern,
+                                    yearEra = era,
+                                    timezoneId = model.timezoneId
                                 )
-                            }
+                            )
+                        }
+                    }
+                    SettingLabel(if (th) "รูปแบบวันที่" else "Date format")
+                    RowOptions(
+                        options = DatePattern.values().map { it to if (th) it.labelTh else it.labelEn },
+                        selected = model.datePattern,
+                        accent = accent
+                    ) { pattern ->
+                        val millis = model.timestampMillis ?: System.currentTimeMillis()
+                        onModelChange(
+                            StampFormat.withTimestamp(
+                                model = model.copy(timestampMillis = millis),
+                                millis = millis,
+                                language = language,
+                                datePattern = pattern,
+                                timePattern = model.timePattern,
+                                yearEra = model.yearEra,
+                                timezoneId = model.timezoneId
+                            )
+                        )
+                    }
+                    SettingLabel(if (th) "รูปแบบเวลา" else "Time format")
+                    RowOptions(
+                        options = TimePattern.values().map { it to if (th) it.labelTh else it.labelEn },
+                        selected = model.timePattern,
+                        accent = accent
+                    ) { pattern ->
+                        val millis = model.timestampMillis ?: System.currentTimeMillis()
+                        onModelChange(
+                            StampFormat.withTimestamp(
+                                model = model.copy(timestampMillis = millis),
+                                millis = millis,
+                                language = language,
+                                datePattern = model.datePattern,
+                                timePattern = pattern,
+                                yearEra = model.yearEra,
+                                timezoneId = model.timezoneId
+                            )
+                        )
+                    }
+                    SettingLabel((if (th) "เขตเวลา: " else "Timezone: ") + model.timezoneId)
+                    val zones = listOf("Asia/Bangkok", "UTC", TimeZone.getDefault().id).distinct()
+                    RowOptions(
+                        options = zones.map { it to it },
+                        selected = model.timezoneId,
+                        accent = accent
+                    ) { zone ->
+                        val millis = model.timestampMillis ?: System.currentTimeMillis()
+                        onModelChange(
+                            StampFormat.withTimestamp(
+                                model = model.copy(timestampMillis = millis),
+                                millis = millis,
+                                language = language,
+                                datePattern = model.datePattern,
+                                timePattern = model.timePattern,
+                                yearEra = model.yearEra,
+                                timezoneId = zone
+                            )
                         )
                     }
                 }
             }
 
             item {
-                SectionCard(title = "พิกัดและแผนที่") {
+                SectionCard(title = if (th) "พิกัดและที่อยู่" else "Coordinates and address") {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = model.latText,
                             onValueChange = { raw ->
-                                val parsed = parseLatitude(raw)
-                                onModelChange(
-                                    model.copy(latText = raw, lat = parsed ?: model.lat)
-                                )
+                                onModelChange(model.copy(latText = raw, lat = parseLatitude(raw) ?: model.lat))
                             },
-                            label = { Text("ละติจูด") },
-                            placeholder = { Text("13.75633") },
+                            label = { Text(if (th) "ละติจูด" else "Latitude") },
                             singleLine = true,
                             isError = parsedLat == null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -257,13 +338,9 @@ fun StampEditorScreen(
                         OutlinedTextField(
                             value = model.lngText,
                             onValueChange = { raw ->
-                                val parsed = parseLongitude(raw)
-                                onModelChange(
-                                    model.copy(lngText = raw, lng = parsed ?: model.lng)
-                                )
+                                onModelChange(model.copy(lngText = raw, lng = parseLongitude(raw) ?: model.lng))
                             },
-                            label = { Text("ลองจิจูด") },
-                            placeholder = { Text("100.50177") },
+                            label = { Text(if (th) "ลองจิจูด" else "Longitude") },
                             singleLine = true,
                             isError = parsedLng == null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -272,14 +349,80 @@ fun StampEditorScreen(
                     }
                     Text(
                         text = if (coordinatesValid) {
-                            "พิกัดที่ใช้: ${formatLatField(parsedLat!!)}°, ${formatLngField(parsedLng!!)}°  •  แตะหรือลากแผนที่เพื่อเลือกใหม่"
+                            if (th) {
+                                "พิกัดที่ใช้: ${formatLatField(parsedLat!!)}°, ${formatLngField(parsedLng!!)}°  •  แตะหรือลากแผนที่เพื่อเลือกใหม่"
+                            } else {
+                                "Using: ${formatLatField(parsedLat!!)}°, ${formatLngField(parsedLng!!)}°  •  Tap or drag the map to pick"
+                            }
                         } else {
-                            "ละติจูดต้องอยู่ระหว่าง -90 ถึง 90 และลองจิจูดระหว่าง -180 ถึง 180"
+                            if (th) "ละติจูดต้องอยู่ระหว่าง -90 ถึง 90 และลองจิจูดระหว่าง -180 ถึง 180"
+                            else "Latitude must be -90..90 and longitude -180..180"
                         },
                         color = if (coordinatesValid) MutedInk else Color(0xFFB0493A),
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
+                    Field(model.addressPlaceName, if (th) "ชื่อสถานที่ (ที่อยู่)" else "Place name") {
+                        onModelChange(model.copy(addressPlaceName = it))
+                    }
+                    Field(model.addressStreet, if (th) "ถนน" else "Street") { onModelChange(model.copy(addressStreet = it)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = model.addressSubdistrict,
+                            onValueChange = { onModelChange(model.copy(addressSubdistrict = it)) },
+                            label = { Text(if (th) "ตำบล/แขวง" else "Subdistrict") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = model.addressDistrict,
+                            onValueChange = { onModelChange(model.copy(addressDistrict = it)) },
+                            label = { Text(if (th) "อำเภอ/เขต" else "District") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedTextField(
+                            value = model.addressProvince,
+                            onValueChange = { onModelChange(model.copy(addressProvince = it)) },
+                            label = { Text(if (th) "จังหวัด" else "Province") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = model.addressPostal,
+                            onValueChange = { onModelChange(model.copy(addressPostal = it)) },
+                            label = { Text(if (th) "รหัสไปรษณีย์" else "Postal code") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Field(model.addressCountry, if (th) "ประเทศ" else "Country") {
+                        onModelChange(model.copy(addressCountry = it))
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Pill(if (th) "แสดงที่อยู่" else "Address", model.showAddress, accent) {
+                            onModelChange(model.copy(showAddress = !model.showAddress))
+                        }
+                        Pill(if (th) "แสดงพิกัด" else "Coordinates", model.showCoordinates, accent) {
+                            onModelChange(model.copy(showCoordinates = !model.showCoordinates))
+                        }
+                        Pill(if (th) "แสดงความแม่นยำ" else "Accuracy", model.showAccuracy, accent) {
+                            onModelChange(model.copy(showAccuracy = !model.showAccuracy))
+                        }
+                        Pill(if (th) "แสดงระดับความสูง" else "Altitude", model.showAltitude, accent) {
+                            onModelChange(model.copy(showAltitude = !model.showAltitude))
+                        }
+                    }
+                }
+            }
+
+            item {
+                SectionCard(title = if (th) "แผนที่บนแสตมป์" else "Stamp map") {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -288,12 +431,18 @@ fun StampEditorScreen(
                             .border(1.dp, LineSoft, RoundedCornerShape(18.dp))
                     ) {
                         StampMap(
-                            lat = (parsedLat ?: model.lat).coerceIn(-85.05112878, 85.05112878),
-                            lng = parsedLng ?: model.lng,
+                            latitude = if (coordinatesValid) parsedLat else null,
+                            longitude = if (coordinatesValid) parsedLng else null,
                             zoom = model.zoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM),
+                            layer = model.mapLayer,
                             style = model.mapStyle,
-                            accent = accent,
+                            modifier = Modifier.fillMaxSize(),
+                            headingDegrees = model.headingDegrees,
+                            showHeadingCone = model.showHeadingCone,
+                            accentArgb = model.accentArgb,
+                            pinColorArgb = model.pinColorArgb,
                             interactive = true,
+                            language = language,
                             onPick = { newLat, newLng ->
                                 onModelChange(
                                     model.copy(
@@ -303,11 +452,7 @@ fun StampEditorScreen(
                                         lngText = formatLngField(newLng)
                                     )
                                 )
-                            },
-                            onZoomChange = { newZoom ->
-                                onModelChange(model.copy(zoom = newZoom))
-                            },
-                            modifier = Modifier.fillMaxSize()
+                            }
                         )
                     }
                     Row(
@@ -316,8 +461,17 @@ fun StampEditorScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("แสดงแผนที่บนแสตมป์", color = InkColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("ปิดได้หากต้องการแสตมป์แบบไม่มีแผนที่", color = MutedInk, fontSize = 10.sp)
+                            Text(
+                                if (th) "แสดงแผนที่บนแสตมป์" else "Show map on stamp",
+                                color = InkColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                if (th) "ปิดได้หากต้องการแสตมป์แบบไม่มีแผนที่" else "Turn off for a stamp without a map",
+                                color = MutedInk,
+                                fontSize = 10.sp
+                            )
                         }
                         Switch(
                             checked = model.mapVisible,
@@ -325,47 +479,104 @@ fun StampEditorScreen(
                         )
                     }
                     if (model.mapVisible) {
-                        SettingLabel("ตำแหน่งแผนที่")
+                        SettingLabel(if (th) "ตำแหน่งแผนที่" else "Map corner")
                         RowOptions(
-                            options = MapDock.values().map { it to it.label },
-                            selected = model.mapDock,
-                            accent = accent,
-                            onSelect = { onModelChange(model.copy(mapDock = it)) }
+                            options = MapCorner.values().map { it to if (th) it.labelTh else it.labelEn },
+                            selected = model.mapCorner,
+                            accent = accent
+                        ) { corner -> onModelChange(model.copy(mapCorner = corner)) }
+                        SettingLabel(
+                            (if (th) "ขนาดแผนที่ • " else "Map size • ") + "${(model.mapSize * 100).roundToInt()}%"
                         )
-                        SettingLabel("ขนาดแผนที่ • ${(model.mapSize * 100).roundToInt()}%")
                         Slider(
-                            value = model.mapSize.coerceIn(0.18f, 0.48f),
+                            value = model.mapSize.coerceIn(0.18f, 0.55f),
                             onValueChange = { onModelChange(model.copy(mapSize = (it * 100).roundToInt() / 100f)) },
-                            valueRange = 0.18f..0.48f
+                            valueRange = 0.18f..0.55f
                         )
-                        SettingLabel("ระยะซูม • Z${model.zoom}")
+                        SettingLabel((if (th) "ระยะซูม • Z" else "Zoom • Z") + "${model.zoom}")
                         Slider(
-                            value = model.zoom.toFloat().coerceIn(3f, 19f),
+                            value = model.zoom.toFloat().coerceIn(
+                                MapCoordinates.MIN_ZOOM.toFloat(),
+                                MapCoordinates.MAX_ZOOM.toFloat()
+                            ),
                             onValueChange = { onModelChange(model.copy(zoom = it.roundToInt())) },
-                            valueRange = 3f..19f,
+                            valueRange = MapCoordinates.MIN_ZOOM.toFloat()..MapCoordinates.MAX_ZOOM.toFloat(),
                             steps = 15
                         )
-                        SettingLabel("สไตล์แผนที่")
+                        SettingLabel(if (th) "ประเภทแผนที่" else "Map layer")
                         RowOptions(
-                            options = MapStyle.values().map { it to it.label },
+                            options = MapLayer.values().map { it to if (th) it.labelTh else it.labelEn },
+                            selected = model.mapLayer,
+                            accent = accent
+                        ) { layer -> onModelChange(model.copy(mapLayer = layer)) }
+                        SettingLabel(if (th) "สไตล์สีแผนที่" else "Map style")
+                        RowOptions(
+                            options = MapStyle.values().map { it to if (th) it.labelTh else it.labelEn },
                             selected = model.mapStyle,
-                            accent = accent,
-                            onSelect = { onModelChange(model.copy(mapStyle = it)) }
-                        )
+                            accent = accent
+                        ) { style -> onModelChange(model.copy(mapStyle = style)) }
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Pill(if (th) "แสดงทิศทาง" else "Heading cone", model.showHeadingCone, accent) {
+                                onModelChange(model.copy(showHeadingCone = !model.showHeadingCone))
+                            }
+                        }
                     }
                 }
             }
 
             item {
-                SectionCard(title = "ธีมและสีเน้น") {
-                    SettingLabel("ธีมการ์ด")
+                SectionCard(title = if (th) "รูปแบบและสี" else "Style and colors") {
+                    SettingLabel(if (th) "ธีมการ์ด" else "Card theme")
                     RowOptions(
-                        options = CardTheme.values().map { it to it.label },
+                        options = CardTheme.values().map { it to if (th) it.labelTh else it.labelEn },
                         selected = model.cardTheme,
-                        accent = accent,
-                        onSelect = { onModelChange(model.copy(cardTheme = it)) }
+                        accent = accent
+                    ) { theme -> onModelChange(model.copy(cardTheme = theme)) }
+                    SettingLabel(if (th) "แบบตัวอักษร" else "Font")
+                    RowOptions(
+                        options = StampFont.values().map { it to if (th) it.labelTh else it.labelEn },
+                        selected = model.font,
+                        accent = accent
+                    ) { font -> onModelChange(model.copy(font = font)) }
+                    SettingLabel(
+                        (if (th) "ขนาดตัวอักษร • " else "Font size • ") + String.format(java.util.Locale.US, "%.2f", model.fontScale)
                     )
-                    SettingLabel("สีเน้น • ${accentOptions.firstOrNull { it.color == model.accentArgb }?.name ?: "กำหนดเอง"}")
+                    Slider(
+                        value = model.fontScale.coerceIn(0.6f, 1.8f),
+                        onValueChange = { onModelChange(model.copy(fontScale = it)) },
+                        valueRange = 0.6f..1.8f
+                    )
+                    SettingLabel(
+                        (if (th) "ความโปร่งแสง • " else "Opacity • ") + "${(model.opacity * 100).roundToInt()}%"
+                    )
+                    Slider(
+                        value = model.opacity.coerceIn(0.2f, 1f),
+                        onValueChange = { onModelChange(model.copy(opacity = it)) },
+                        valueRange = 0.2f..1f
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            if (th) "พื้นหลังข้อความ" else "Text background",
+                            color = InkColor,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Switch(
+                            checked = model.showPanelBackground,
+                            onCheckedChange = { onModelChange(model.copy(showPanelBackground = it)) }
+                        )
+                    }
+                    SettingLabel(
+                        (if (th) "สีเน้น • " else "Accent • ") +
+                            (accentOptions.firstOrNull { it.color == model.accentArgb }?.name ?: (if (th) "กำหนดเอง" else "Custom"))
+                    )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -404,7 +615,7 @@ fun StampEditorScreen(
                 shape = RoundedCornerShape(13.dp),
                 modifier = Modifier.weight(1f).height(50.dp)
             ) {
-                Text("แชร์แสตมป์", color = InkColor, fontWeight = FontWeight.Bold)
+                Text(if (th) "แชร์แสตมป์" else "Share", color = InkColor, fontWeight = FontWeight.Bold)
             }
             Button(
                 onClick = onSave,
@@ -413,10 +624,25 @@ fun StampEditorScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = InkColor),
                 modifier = Modifier.weight(1f).height(50.dp)
             ) {
-                Text(if (busy) "กำลังบันทึก..." else "บันทึกภาพ", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    if (busy) (if (th) "กำลังบันทึก..." else "Saving...") else (if (th) "บันทึกภาพ" else "Save image"),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
+}
+
+@Composable
+private fun Field(value: String, label: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -455,9 +681,8 @@ private fun <T> RowOptions(
             Pill(
                 text = label,
                 selected = value == selected,
-                accent = accent,
-                onClick = { onSelect(value) }
-            )
+                accent = accent
+            ) { onSelect(value) }
         }
     }
 }

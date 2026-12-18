@@ -109,6 +109,106 @@ object StampFormat {
         )
     }
 
+    /**
+     * เมื่อผู้ใช้พิมพ์วันที่เอง: อ่านวันที่ตามรูปแบบปัจจุบัน แปลงเป็น timestamp ในเขตเวลาที่ตั้งไว้
+     * แล้วคำนวณวันในสัปดาห์ใหม่ให้ตรง หากอ่านไม่ได้จะคงข้อความที่พิมพ์ไว้โดยไม่แก้ค่าเดิม
+     */
+    fun withEditedDateText(model: StampModel, text: String, language: AppLanguage): StampModel {
+        val edited = model.copy(dateText = text)
+        val date = parseEditedDate(text, model.datePattern, model.yearEra) ?: return edited
+        return applyEditedDateTime(edited, date, parseEditedTime(edited.timeText), language)
+    }
+
+    /** เมื่อผู้ใช้พิมพ์เวลาเอง: อ่านเวลาแล้วคำนวณวันในสัปดาห์ใหม่จากวันที่กับเวลานั้น */
+    fun withEditedTimeText(model: StampModel, text: String, language: AppLanguage): StampModel {
+        val edited = model.copy(timeText = text)
+        val time = parseEditedTime(text) ?: return edited
+        val date = parseEditedDate(edited.dateText, edited.datePattern, edited.yearEra) ?: return edited
+        return applyEditedDateTime(edited, date, time, language)
+    }
+
+    private fun applyEditedDateTime(
+        model: StampModel,
+        date: java.time.LocalDate,
+        time: Triple<Int, Int, Int>?,
+        language: AppLanguage
+    ): StampModel {
+        val zone = runCatching { ZoneId.of(model.timezoneId) }.getOrElse { ZoneId.systemDefault() }
+        val base = model.timestampMillis?.let { zoned(it, model.timezoneId) } ?: ZonedDateTime.now(zone)
+        val hour = time?.first ?: base.hour
+        val minute = time?.second ?: base.minute
+        val second = time?.third ?: base.second
+        val millis = runCatching {
+            java.time.LocalDateTime.of(date.year, date.monthValue, date.dayOfMonth, hour, minute, second)
+                .atZone(zone)
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull() ?: return model
+        return model.copy(
+            timestampMillis = millis,
+            weekdayText = formatWeekday(millis, model.timezoneId, language)
+        )
+    }
+
+    private fun parseEditedDate(
+        text: String,
+        pattern: DatePattern,
+        era: YearEra
+    ): java.time.LocalDate? = runCatching {
+        val value = text.trim()
+        val iso = Regex("""^(\d{4})-(\d{1,2})-(\d{1,2})$""").matchEntire(value)
+        val dmy = Regex("""^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$""").matchEntire(value)
+        when {
+            iso != null -> {
+                val year = iso.groupValues[1].toInt()
+                val month = iso.groupValues[2].toInt()
+                val day = iso.groupValues[3].toInt()
+                makeDate(year, month, day, era)
+            }
+            dmy != null -> {
+                val a = dmy.groupValues[1].toInt()
+                val b = dmy.groupValues[2].toInt()
+                val year = dmy.groupValues[3].toInt()
+                if (pattern == DatePattern.MDY_SLASH) {
+                    makeDate(year, a, b, era)
+                } else {
+                    makeDate(year, b, a, era)
+                }
+            }
+            else -> null
+        }
+    }.getOrNull()
+
+    private fun makeDate(
+        rawYear: Int,
+        month: Int,
+        day: Int,
+        era: YearEra
+    ): java.time.LocalDate? {
+        val yearCe = if (era == YearEra.BE && rawYear < 2400) {
+            rawYear - 543
+        } else if (era == YearEra.CE && rawYear > 2400) {
+            rawYear - 543
+        } else {
+            rawYear
+        }
+        if (month !in 1..12 || day !in 1..31 || yearCe !in 1900..2200) return null
+        return runCatching { java.time.LocalDate.of(yearCe, month, day) }.getOrNull()
+    }
+
+    private fun parseEditedTime(text: String): Triple<Int, Int, Int>? {
+        val match = Regex("""^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?$""").matchEntire(text.trim())
+            ?: return null
+        var hour = match.groupValues[1].toInt()
+        val minute = match.groupValues[2].toInt()
+        val second = match.groupValues[3].takeIf { it.isNotEmpty() }?.toInt() ?: 0
+        val ampm = match.groupValues[4].uppercase(Locale.US)
+        if (ampm == "AM" && hour == 12) hour = 0
+        if (ampm == "PM" && hour in 1..11) hour += 12
+        if (hour !in 0..23 || minute !in 0..59 || second !in 0..59) return null
+        return Triple(hour, minute, second)
+    }
+
     fun applyAddress(model: StampModel, address: StampAddress): StampModel {
         val placeLine = listOf(address.province, address.country)
             .filter { it.isNotBlank() }
