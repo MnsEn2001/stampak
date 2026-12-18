@@ -1,0 +1,307 @@
+package dev.orqen.stampak
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun CameraScreen(
+    settings: AppSettings,
+    templates: List<StampTemplate>,
+    onCaptured: (PhotoRecord) -> Unit,
+    onOpenGallery: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEditor: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    val provider = remember { LocationProvider(context) }
+    var location by remember { mutableStateOf(LocationState()) }
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var hasCamera by remember {
+        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    }
+    var hasLocation by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        hasCamera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        hasLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+    LaunchedEffect(Unit) {
+        if (!hasCamera || !hasLocation) {
+            permissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.CAMERA,
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+    LaunchedEffect(hasLocation) {
+        if (hasLocation) {
+            provider.start { location = it }
+        } else {
+            location = LocationState(gpsStatus = GpsStatus.PERMISSION_REQUIRED)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            provider.stop()
+            provider.close()
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+
+    val template = remember(settings.defaultTemplateId, templates) {
+        templates.firstOrNull { it.id == settings.defaultTemplateId } ?: TemplateCatalog.builtIns.first()
+    }
+    val photoNumber = remember { PhotoRepository.newPhotoId() }
+    val metadata = OriginalMetadata(
+        capturedAtMillis = now,
+        timezoneId = TimeZone.getDefault().id,
+        latitude = location.latitude,
+        longitude = location.longitude,
+        accuracyMeters = location.accuracyMeters,
+        altitudeMeters = location.altitudeMeters,
+        headingDegrees = location.headingDegrees,
+        address = location.address,
+        source = PhotoSource.CAMERA
+    )
+    val previewModel = remember(metadata, settings, template, settings.language) {
+        StampFormat.buildModelFromMetadata(
+            metadata = metadata,
+            settings = settings,
+            language = settings.language,
+            template = template.visuals,
+            photoNumber = photoNumber
+        )
+    }
+
+    var lensFacing by remember { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
+    var flashOn by remember { mutableStateOf(false) }
+    var torchOn by remember { mutableStateOf(false) }
+    var zoom by remember { mutableStateOf(0f) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var cameraControl by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (hasCamera) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    PreviewView(ctx).apply {
+                        scaleType = PreviewView.ScaleType.FIT_CENTER
+                        implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                    }
+                },
+                update = { view ->
+                    view.setOnTouchListener { _, event ->
+                        if (event.action == android.view.MotionEvent.ACTION_UP && cameraControl != null) {
+                            runCatching {
+                                val point = view.meteringPointFactory.createPoint(event.x, event.y)
+                                cameraControl?.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+                            }
+                        }
+                        true
+                    }
+                    val future = ProcessCameraProvider.getInstance(context)
+                    future.addListener({
+                        runCatching {
+                            val cameraProvider = future.get()
+                            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+                            val capture = ImageCapture.Builder()
+                                .setFlashMode(if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF)
+                                .build()
+                            cameraProvider.unbindAll()
+                            val camera = cameraProvider.bindToLifecycle(
+                                lifecycleOwner,
+                                CameraSelector.Builder().requireLensFacing(lensFacing).build(),
+                                preview,
+                                capture
+                            )
+                            imageCapture = capture
+                            cameraControl = camera.cameraControl
+                            camera.cameraControl.setLinearZoom(zoom.coerceIn(0f, 1f))
+                            camera.cameraControl.enableTorch(torchOn)
+                        }.onFailure { status = "เปิดกล้องไม่สำเร็จ: ${it.message}" }
+                    }, ContextCompat.getMainExecutor(context))
+                }
+            )
+            StampPreview(
+                model = previewModel,
+                source = null,
+                modifier = Modifier.fillMaxSize(),
+                language = settings.language,
+                transparentBackground = true
+            )
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("ต้องอนุญาตสิทธิ์กล้องเพื่อถ่ายภาพ", color = Color.White)
+                TextButton(onClick = {
+                    permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACCESS_FINE_LOCATION))
+                }) { Text("อนุญาตสิทธิ์") }
+            }
+        }
+
+        Column(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("STAMPAK", color = Color(0xFFF4A261), fontSize = 20.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onOpenGallery) { Text("แกลเลอรี", color = Color.White) }
+                    TextButton(onClick = onOpenEditor) { Text("แก้ไข", color = Color.White) }
+                    TextButton(onClick = onOpenSettings) { Text("ตั้งค่า", color = Color.White) }
+                }
+            }
+            Text(
+                text = location.statusText(settings.language) + " · " + location.addressStatus.text(settings.language),
+                color = Color.White,
+                fontSize = 13.sp,
+                modifier = Modifier.background(Color(0xAA111827), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 5.dp)
+            )
+            status?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = Color(0xFFFFD166), fontSize = 13.sp)
+            }
+        }
+
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Slider(value = zoom, onValueChange = { zoom = it }, modifier = Modifier.fillMaxWidth(0.6f))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = {
+                    lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                }) { Text("สลับกล้อง", color = Color.White) }
+                TextButton(onClick = { flashOn = !flashOn }) { Text(if (flashOn) "แฟลชเปิด" else "แฟลชปิด", color = Color.White) }
+                Button(
+                    onClick = {
+                        if (busy || imageCapture == null) return@Button
+                        busy = true
+                        status = null
+                        val capturedAt = System.currentTimeMillis()
+                        val locSnapshot = location
+                        val target = MediaUtils.createCameraTarget(context)
+                        val options = ImageCapture.OutputFileOptions.Builder(target.first).build()
+                        imageCapture?.takePicture(
+                            options,
+                            ContextCompat.getMainExecutor(context),
+                            object : ImageCapture.OnImageSavedCallback {
+                                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                    scope.launch {
+                                        val record = withContext(Dispatchers.IO) {
+                                            PhotoRepository.createFromCamera(
+                                                context = context,
+                                                capturedFile = target.first,
+                                                location = locSnapshot,
+                                                capturedAtMillis = capturedAt,
+                                                settings = settings,
+                                                template = template,
+                                                language = settings.language
+                                            )
+                                        }
+                                        target.first.delete()
+                                        busy = false
+                                        if (record != null) onCaptured(record) else status = "บันทึกภาพไม่สำเร็จ"
+                                    }
+                                }
+
+                                override fun onError(exception: ImageCaptureException) {
+                                    target.first.delete()
+                                    busy = false
+                                    status = "ถ่ายภาพไม่สำเร็จ: ${exception.message}"
+                                }
+                            }
+                        )
+                    },
+                    modifier = Modifier.size(78.dp).clip(CircleShape),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White)
+                ) { Text(if (busy) "…" else "ถ่าย", color = Color.Black) }
+                TextButton(onClick = {
+                    torchOn = !torchOn
+                    scope.launch { runCatching { cameraControl?.enableTorch(torchOn) } }
+                }) { Text(if (torchOn) "ไฟฉายเปิด" else "ไฟฉายปิด", color = Color.White) }
+                TextButton(onClick = onOpenGallery) { Text("รูป", color = Color.White) }
+            }
+        }
+    }
+}

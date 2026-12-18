@@ -1,19 +1,18 @@
 package dev.orqen.stampak
 
-import android.content.Context
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,301 +28,348 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
-import kotlin.math.abs
+import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.log2
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
-private const val TILE_DP = 256f
-
-private fun tileBaseColor(style: MapStyle): Color = when (style) {
-    MapStyle.STANDARD -> Color(0xFFE7E3D8)
-    MapStyle.NIGHT -> Color(0xFF182233)
-    MapStyle.RETRO -> Color(0xFFEADCC2)
-}
-
-private fun tileGridColor(style: MapStyle): Color = when (style) {
-    MapStyle.STANDARD -> Color(0xFFCBC6B9)
-    MapStyle.NIGHT -> Color(0xFF2E3D55)
-    MapStyle.RETRO -> Color(0xFFC8B18C)
-}
-
-private fun styleColorFilter(style: MapStyle): ColorFilter? = when (style) {
-    MapStyle.STANDARD -> null
-    MapStyle.NIGHT -> ColorFilter.colorMatrix(
-        ColorMatrix(
-            floatArrayOf(
-                0.234456f, 0.22308f, 0.022464f, 0f, 0f,
-                0.080301f, 0.472555f, 0.027144f, 0f, 0f,
-                0.113529f, 0.381095f, 0.325376f, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-    )
-    MapStyle.RETRO -> ColorFilter.colorMatrix(
-        ColorMatrix(
-            floatArrayOf(
-                0.726312f, 0.30316f, 0.030528f, 0f, 0f,
-                0.080088f, 0.83284f, 0.027072f, 0f, 0f,
-                0.066456f, 0.22308f, 0.490464f, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f
-            )
-        )
-    )
-}
+private const val TILE_SIZE = 256.0
 
 /**
- * แผนที่แบบเลือกพิกัดได้: แตะเพื่อย้ายหมุด ลากเพื่อเลื่อน และซูมด้วยปุ่มหรือการหุบนิ้ว
- * หมุดอยู่กึ่งกลางเสมอ พิกัดที่ส่งกลับจึงตรงกับจุดกึ่งกลางแผนที่
+ * แผนที่ขนาดเล็กสำหรับแสดงบนภาพและใช้เลือกพิกัด
+ *
+ * เมื่อ interactive = true ผู้ใช้แตะเพื่อย้ายหมุดไปตำแหน่งที่แตะ ลากแผนที่ และซูมด้วยปุ่มหรือการหุบนิ้วได้
+ * หมุดจะอยู่กึ่งกลางแผนที่เสมอเพื่อให้การลากแม่นยำบนหน้าจอสัมผัส
  */
 @Composable
 fun StampMap(
-    lat: Double,
-    lng: Double,
+    latitude: Double?,
+    longitude: Double?,
     zoom: Int,
+    layer: MapLayer,
     style: MapStyle,
-    accent: Color,
     modifier: Modifier = Modifier,
-    interactive: Boolean = true,
-    onPick: (Double, Double) -> Unit = { _, _ -> },
-    onZoomChange: (Int) -> Unit = {}
+    headingDegrees: Float? = null,
+    showHeadingCone: Boolean = true,
+    accentArgb: Long = 0xFFF4A261,
+    pinColorArgb: Long = 0xFFE53935,
+    interactive: Boolean = false,
+    language: AppLanguage = AppLanguage.TH,
+    showBorder: Boolean = true,
+    onPick: ((Double, Double) -> Unit)? = null
 ) {
-    val context = LocalContext.current.applicationContext
+    val context = LocalContext.current
     val repository = remember(context) { MapTileRepository(context) }
-    val density = LocalDensity.current.density
-    val tilePx = TILE_DP * density
-    val tiles = remember { mutableStateMapOf<String, ImageBitmap>() }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val hasCoordinates = latitude != null && longitude != null
+    val safeLat = MapCoordinates.clampLatitude(latitude ?: 0.0)
+    val safeLng = MapCoordinates.wrapLongitude(longitude ?: 0.0)
 
-    val currentLat by rememberUpdatedState(lat)
-    val currentLng by rememberUpdatedState(lng)
-    val currentZoom by rememberUpdatedState(zoom)
-    val currentPick by rememberUpdatedState(onPick)
-    val currentZoomChange by rememberUpdatedState(onZoomChange)
-    val safeLat = MapCoordinates.clampLatitude(lat)
-    val safeLng = MapCoordinates.wrapLongitude(lng)
-    val safeZoom = zoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
+    var centerLat by remember { mutableStateOf(safeLat) }
+    var centerLng by remember { mutableStateOf(safeLng) }
+    var zoomLevel by remember { mutableStateOf(zoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)) }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    val tileImages = remember { mutableStateMapOf<String, ImageBitmap>() }
+    val failedTiles = remember { mutableStateMapOf<String, Boolean>() }
 
-    val centerWorld = remember(safeLat, safeLng, safeZoom, tilePx) {
-        val point = MapCoordinates.toWorldPixel(safeLat, safeLng, safeZoom, tilePx.roundToInt())
-        Offset(point.first.toFloat(), point.second.toFloat())
+    LaunchedEffect(safeLat, safeLng) {
+        centerLat = safeLat
+        centerLng = safeLng
+    }
+    LaunchedEffect(zoom) {
+        zoomLevel = zoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
     }
 
-    val visibleTiles = remember(safeLat, safeLng, safeZoom, viewport, tilePx) {
-        if (viewport.width <= 0 || viewport.height <= 0) {
-            emptyList()
-        } else {
-            val n = 1 shl safeZoom
-            val minX = floor((centerWorld.x - viewport.width / 2f) / tilePx).toInt()
-            val maxX = floor((centerWorld.x + viewport.width / 2f) / tilePx).toInt()
-            val minY = floor((centerWorld.y - viewport.height / 2f) / tilePx).toInt()
-            val maxY = floor((centerWorld.y + viewport.height / 2f) / tilePx).toInt()
-            buildList {
-                for (ty in minY..maxY) {
-                    if (ty !in 0 until n) continue
-                    for (tx in minX..maxX) {
-                        add(Triple(safeZoom, Math.floorMod(tx, n), ty))
+    val accent = Color(accentArgb)
+    val pinColor = Color(pinColorArgb)
+
+    val gestureModifier = if (interactive && hasCoordinates) {
+        Modifier
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { offset ->
+                        val width = canvasSize.width.toDouble()
+                        val height = canvasSize.height.toDouble()
+                        if (width > 0 && height > 0) {
+                            val center = MapCoordinates.toWorldPixel(centerLat, centerLng, zoomLevel)
+                            val worldX = center.first + (offset.x - width / 2.0)
+                            val worldY = center.second + (offset.y - height / 2.0)
+                            val picked = MapCoordinates.fromWorldPixel(worldX, worldY, zoomLevel)
+                            centerLat = picked.first
+                            centerLng = picked.second
+                            onPick?.invoke(picked.first, picked.second)
+                        }
+                    },
+                    onDoubleTap = {
+                        zoomLevel = (zoomLevel + 1).coerceAtMost(MapCoordinates.MAX_ZOOM)
+                    }
+                )
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, pan, zoomChange, _ ->
+                    val width = canvasSize.width.toDouble()
+                    val height = canvasSize.height.toDouble()
+                    if (width <= 0 || height <= 0) return@detectTransformGestures
+                    var newZoom = zoomLevel
+                    if (zoomChange > 1f) {
+                        val delta = log2(zoomChange.toDouble())
+                        newZoom = (zoomLevel + delta).roundToInt().coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
+                    } else if (zoomChange < 1f) {
+                        val delta = log2(zoomChange.toDouble())
+                        newZoom = (zoomLevel + delta).roundToInt().coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
+                    }
+                    if (newZoom != zoomLevel) zoomLevel = newZoom
+                    if (pan.x != 0f || pan.y != 0f) {
+                        val center = MapCoordinates.toWorldPixel(centerLat, centerLng, zoomLevel)
+                        val moved = MapCoordinates.fromWorldPixel(
+                            center.first - pan.x,
+                            center.second - pan.y,
+                            zoomLevel
+                        )
+                        centerLat = MapCoordinates.clampLatitude(moved.first)
+                        centerLng = MapCoordinates.wrapLongitude(moved.second)
+                        onPick?.invoke(centerLat, centerLng)
                     }
                 }
             }
-        }
+    } else {
+        Modifier
     }
 
-    LaunchedEffect(visibleTiles, repository) {
-        for ((z, x, y) in visibleTiles) {
-            val key = "$z/$x/$y"
-            if (tiles.containsKey(key)) continue
-            repository.request(z, x, y) { bitmap ->
-                if (bitmap != null) tiles[key] = bitmap
+    Box(modifier = modifier.clip(RoundedCornerShape(10.dp))) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { canvasSize = it }
+                .then(gestureModifier)
+        ) {
+            val fallbackColor = Color(MapTileRepository.baseColor(layer, style))
+            drawRect(fallbackColor)
+
+            if (!hasCoordinates) {
+                drawNoCoordinates(language, fallbackColor)
+                return@Canvas
             }
-        }
-    }
 
-    val filter = remember(style) { styleColorFilter(style) }
-    val baseColor = tileBaseColor(style)
-    val gridColor = tileGridColor(style)
+            val centerWorld = MapCoordinates.toWorldPixel(centerLat, centerLng, zoomLevel)
+            val left = centerWorld.first - size.width / 2.0
+            val top = centerWorld.second - size.height / 2.0
+            val n = 1 shl zoomLevel
 
-    Box(modifier = modifier.onSizeChanged { viewport = it }) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(baseColor)
-            val originX = centerWorld.x - size.width / 2f
-            val originY = centerWorld.y - size.height / 2f
-            val n = 1 shl safeZoom
-            val minTileX = floor(originX / tilePx).toInt()
-            val maxTileX = floor((originX + size.width) / tilePx).toInt()
-            val minTileY = floor(originY / tilePx).toInt()
-            val maxTileY = floor((originY + size.height) / tilePx).toInt()
+            val minTileX = floor(left / TILE_SIZE).toInt() - 1
+            val maxTileX = floor((left + size.width) / TILE_SIZE).toInt() + 1
+            val minTileY = floor(top / TILE_SIZE).toInt() - 1
+            val maxTileY = floor((top + size.height) / TILE_SIZE).toInt() + 1
+            val tileSizePx = TILE_SIZE.toInt()
 
             for (ty in minTileY..maxTileY) {
                 if (ty !in 0 until n) continue
                 for (tx in minTileX..maxTileX) {
-                    val left = tx * tilePx - originX
-                    val top = ty * tilePx - originY
-                    val wrappedX = Math.floorMod(tx, n)
-                    val bitmap = tiles["$safeZoom/$wrappedX/$ty"]
-                    if (bitmap != null) {
-                        drawImage(
-                            image = bitmap,
-                            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
-                            dstSize = IntSize(tilePx.roundToInt(), tilePx.roundToInt()),
-                            colorFilter = filter,
-                            filterQuality = FilterQuality.Low
-                        )
-                    } else {
-                        drawRect(baseColor, topLeft = Offset(left, top), size = Size(tilePx, tilePx))
-                        drawRect(
-                            color = gridColor,
-                            topLeft = Offset(left, top),
-                            size = Size(tilePx, tilePx),
-                            style = Stroke(width = density)
-                        )
-                    }
-                }
-            }
-
-            if (style == MapStyle.NIGHT) {
-                drawRect(Color(0x22000000))
-            }
-            val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(Color(0x33000000), radius = 16.dp.toPx() + 3f, center = Offset(center.x, center.y + 3f))
-            drawCircle(accent, radius = 13.dp.toPx(), center = center)
-            drawCircle(Color.White, radius = 13.dp.toPx(), center = center, style = Stroke(width = 2.5.dp.toPx()))
-            drawCircle(Color.White, radius = 4.dp.toPx(), center = center)
-            if (interactive && safeZoom >= 15) {
-                val stepPx = (tilePx / 64f)
-                drawLine(Color.White.copy(alpha = 0.55f), center, center + Offset(stepPx, 0f), strokeWidth = 1f)
-            }
-        }
-
-        if (interactive) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(repository, tilePx) {
-                        detectTapGestures { position ->
-                            val z = currentZoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
-                            val point = MapCoordinates.toWorldPixel(
-                                MapCoordinates.clampLatitude(currentLat),
-                                MapCoordinates.wrapLongitude(currentLng),
-                                z,
-                                tilePx.roundToInt()
-                            )
-                            val cx = point.first - size.width / 2f + position.x
-                            val cy = point.second - size.height / 2f + position.y
-                            val picked = MapCoordinates.fromWorldPixel(
-                                cx, cy, z, tilePx.roundToInt()
-                            )
-                            currentPick(
-                                MapCoordinates.clampLatitude(picked.first),
-                                MapCoordinates.wrapLongitude(picked.second)
-                            )
+                    val wrappedX = ((tx % n) + n) % n
+                    val key = "${layer.name}/$zoomLevel/$wrappedX/$ty"
+                    var image = tileImages[key]
+                    if (image == null) {
+                        val cached = repository.cached(zoomLevel, wrappedX, ty, layer)
+                        if (cached != null) {
+                            tileImages[key] = cached
+                            image = cached
                         }
                     }
-                    .pointerInput(repository, tilePx) {
-                        var zoomAccumulator = 0f
-                        detectTransformGestures { _, pan, gestureZoom, _ ->
-                            val z = currentZoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
-                            val zoomTiles = (1 shl z) * tilePx
-                            val point = MapCoordinates.toWorldPixel(
-                                MapCoordinates.clampLatitude(currentLat),
-                                MapCoordinates.wrapLongitude(currentLng),
-                                z,
-                                tilePx.roundToInt()
-                            )
-                            val centerX = point.first.toFloat() - pan.x
-                            val centerY = point.second.toFloat() - pan.y
-                            if (abs(pan.x) > 0.01f || abs(pan.y) > 0.01f) {
-                                val moved = MapCoordinates.fromWorldPixel(
-                                    centerX.toDouble(), centerY.toDouble(), z, tilePx.roundToInt()
-                                )
-                                currentPick(
-                                    MapCoordinates.clampLatitude(moved.first),
-                                    MapCoordinates.wrapLongitude(moved.second)
-                                )
-                            }
-                            if (abs(zoomTiles) > 0f) {
-                                zoomAccumulator += gestureZoom - 1f
-                                if (abs(zoomAccumulator) >= 0.65f) {
-                                    val step = if (zoomAccumulator > 0f) 1 else -1
-                                    zoomAccumulator -= step * 0.65f
-                                    currentZoomChange((currentZoom + step).coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM))
+                    val x = (tx * TILE_SIZE - left).toFloat()
+                    val y = (ty * TILE_SIZE - top).toFloat()
+                    if (image != null) {
+                        drawImage(
+                            image = image,
+                            dstOffset = IntOffset(x.roundToInt(), y.roundToInt()),
+                            dstSize = IntSize(tileSizePx, tileSizePx),
+                            filterQuality = FilterQuality.Medium
+                        )
+                    } else {
+                        drawRect(
+                            color = fallbackColor,
+                            topLeft = Offset(x, y),
+                            size = Size(TILE_SIZE.toFloat(), TILE_SIZE.toFloat())
+                        )
+                        if (failedTiles[key] != true) {
+                            repository.request(zoomLevel, wrappedX, ty, layer) { loaded ->
+                                if (loaded != null) {
+                                    tileImages[key] = loaded
+                                } else {
+                                    failedTiles[key] = true
                                 }
                             }
                         }
                     }
-            )
-        }
-
-        if (interactive) {
-            MapBadge(
-                text = "แตะเพื่อเลือกพิกัด • ลากเพื่อเลื่อน",
-                modifier = Modifier.align(Alignment.TopStart).padding(10.dp).zIndex(2f)
-            )
-            Column(
-                modifier = Modifier.align(Alignment.BottomEnd).padding(10.dp).zIndex(2f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                MapControlButton("＋") {
-                    currentZoomChange((currentZoom + 1).coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM))
-                }
-                MapControlButton("－") {
-                    currentZoomChange((currentZoom - 1).coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM))
                 }
             }
-        } else if (safeZoom < 2) {
-            MapBadge(
-                text = "พิกัด ${formatLatField(lat)}, ${formatLngField(lng)}",
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).zIndex(2f)
+
+            if (layer == MapLayer.STREET) {
+                when (style) {
+                    MapStyle.NIGHT -> drawRect(Color(0x66101828))
+                    MapStyle.RETRO -> drawRect(Color(0x33D9A066))
+                    MapStyle.STANDARD -> Unit
+                }
+            }
+
+            // กรวยแสดงทิศทางกล้อง
+            if (showHeadingCone && headingDegrees != null) {
+                val unit = kotlin.math.min(size.width, size.height)
+                val radius = unit * 0.42f
+                val heading = headingDegrees.toDouble()
+                val spread = 26.0
+                val leftRad = Math.toRadians(heading - spread - 90.0)
+                val rightRad = Math.toRadians(heading + spread - 90.0)
+                val path = Path().apply {
+                    moveTo(size.width / 2f, size.height / 2f)
+                    lineTo(
+                        size.width / 2f + cos(leftRad).toFloat() * radius,
+                        size.height / 2f + sin(leftRad).toFloat() * radius
+                    )
+                    lineTo(
+                        size.width / 2f + cos(rightRad).toFloat() * radius,
+                        size.height / 2f + sin(rightRad).toFloat() * radius
+                    )
+                    close()
+                }
+                drawPath(path, color = accent.copy(alpha = 0.38f))
+                val tipRad = Math.toRadians(heading - 90.0)
+                drawLine(
+                    color = accent.copy(alpha = 0.9f),
+                    start = Offset(size.width / 2f, size.height / 2f),
+                    end = Offset(
+                        size.width / 2f + cos(tipRad).toFloat() * radius * 0.85f,
+                        size.height / 2f + sin(tipRad).toFloat() * radius * 0.85f
+                    ),
+                    strokeWidth = 2.5.dp.toPx()
+                )
+            }
+
+            // หมุดกึ่งกลาง
+            val unit = kotlin.math.min(size.width, size.height)
+            val pinRadius = (unit * 0.055f).coerceIn(6f, 26f)
+            val center = Offset(size.width / 2f, size.height / 2f)
+            drawCircle(Color.Black.copy(alpha = 0.28f), radius = pinRadius * 1.7f, center = center + Offset(0f, pinRadius * 0.18f))
+            drawCircle(Color.White, radius = pinRadius * 1.45f, center = center)
+            drawCircle(pinColor, radius = pinRadius, center = center)
+            drawCircle(Color.White.copy(alpha = 0.9f), radius = pinRadius * 0.32f, center = center)
+
+            // attribution
+            val attribution = MapTileRepository.attribution(layer)
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.WHITE
+                textSize = 9.sp.toPx()
+                typeface = android.graphics.Typeface.DEFAULT
+                setShadowLayer(2f, 0f, 1f, android.graphics.Color.BLACK)
+            }
+            val textWidth = textPaint.measureText(attribution)
+            val padding = 4.sp.toPx()
+            drawRect(
+                color = Color.Black.copy(alpha = 0.48f),
+                topLeft = Offset(0f, size.height - textPaint.textSize - padding * 2f),
+                size = Size(textWidth + padding * 2f, textPaint.textSize + padding * 2f)
             )
+            drawContext.canvas.nativeCanvas.drawText(
+                attribution,
+                padding,
+                size.height - padding * 1.1f,
+                textPaint
+            )
+
+            if (showBorder) {
+                drawRect(
+                    color = Color.White.copy(alpha = 0.90f),
+                    style = Stroke(width = 2.5.dp.toPx())
+                )
+            }
         }
-        MapBadge(
-            text = "© OpenStreetMap contributors",
-            modifier = Modifier.align(Alignment.BottomStart).padding(8.dp).zIndex(2f)
-        )
+
+        if (interactive && hasCoordinates) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+            ) {
+                MapZoomButton("+") {
+                    zoomLevel = (zoomLevel + 1).coerceAtMost(MapCoordinates.MAX_ZOOM)
+                }
+                Spacer(Modifier.height(6.dp))
+                MapZoomButton("−") {
+                    zoomLevel = (zoomLevel - 1).coerceAtLeast(MapCoordinates.MIN_ZOOM)
+                }
+            }
+        }
     }
 }
 
-@Composable
-private fun BoxScope.MapBadge(text: String, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xB0182230))
-            .padding(horizontal = 9.dp, vertical = 5.dp)
-    ) {
-        Text(
-            text = text,
-            color = Color(0xFFF7F3EA),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium
-        )
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawNoCoordinates(
+    language: AppLanguage,
+    fallbackColor: Color
+) {
+    val gridColor = Color.White.copy(alpha = 0.08f)
+    val step = 28.dp.toPx()
+    var x = 0f
+    while (x < size.width) {
+        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+        x += step
     }
+    var y = 0f
+    while (y < size.height) {
+        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+        y += step
+    }
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textSize = 12.sp.toPx()
+        textAlign = Paint.Align.CENTER
+        typeface = android.graphics.Typeface.DEFAULT_BOLD
+        setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+    }
+    val text = if (language == AppLanguage.TH) "ยังไม่มีพิกัด" else "No coordinates"
+    drawContext.canvas.nativeCanvas.drawText(
+        text,
+        size.width / 2f,
+        size.height / 2f + paint.textSize / 3f,
+        paint
+    )
+    drawRect(
+        color = fallbackColor.copy(alpha = 0.35f),
+        style = Stroke(width = 2.dp.toPx())
+    )
 }
 
 @Composable
-private fun MapControlButton(label: String, onClick: () -> Unit) {
+private fun MapZoomButton(label: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(38.dp)
-            .clip(CircleShape)
-            .background(Color(0xE6FFFFFF))
+            .size(32.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xCC111827))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = label, color = Color(0xFF1E293B), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Text(
+            text = label,
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp
+        )
     }
 }
+
+/** ข้อความสรุปพิกัดสำหรับแสดงในหน้าแก้ไข */
+fun formatPickedCoordinate(latitude: Double, longitude: Double): String =
+    String.format(Locale.US, "%.6f, %.6f", latitude, longitude)

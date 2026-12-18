@@ -2,341 +2,348 @@ package dev.orqen.stampak
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
-import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
-import android.text.TextUtils
 import androidx.compose.ui.graphics.asAndroidBitmap
-import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 
-/** วาดแสตมป์เป็น Bitmap ขนาด 1200 x 1500 สำหรับบันทึกและแชร์โดยไม่ต้องจับภาพหน้าจอ */
+/**
+ * วาดตราประทับลงภาพใหม่ทุกครั้งจากภาพต้นฉบับและข้อมูลที่แก้ไข
+ * ไม่มีการลบหรือเขียนทับภาพเดิม และไม่มีการใช้ภาพแผนที่ตัวอย่าง
+ */
 object StampBitmapRenderer {
-    const val WIDTH = 1200
-    const val HEIGHT = 1500
-
-    fun render(context: Context, model: StampModel, photo: Bitmap?): Bitmap {
-        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        val accent = model.accentArgb.toInt()
-        val paper = model.cardTheme == CardTheme.PAPER
-        val textColor = if (paper) 0xFF231E17.toInt() else 0xFFFDF8EF.toInt()
-        val subColor = if (paper) 0xB34A3E31.toInt() else 0xCCF5EFE4.toInt()
-        val panelColor = when (model.cardTheme) {
-            CardTheme.GLASS -> 0xD9141C28.toInt()
-            CardTheme.PAPER -> 0xEAFBF5E8.toInt()
-            CardTheme.INK -> 0xE80E1016.toInt()
+    fun render(
+        context: Context,
+        model: StampModel,
+        source: Bitmap?,
+        width: Int,
+        height: Int,
+        language: AppLanguage = AppLanguage.TH
+    ): Bitmap {
+        val safeW = width.coerceAtLeast(1)
+        val safeH = height.coerceAtLeast(1)
+        val output = Bitmap.createBitmap(safeW, safeH, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        if (source != null) {
+            canvas.drawBitmap(
+                source,
+                null,
+                RectF(0f, 0f, safeW.toFloat(), safeH.toFloat()),
+                Paint(Paint.FILTER_BITMAP_FLAG)
+            )
         }
-
-        canvas.save()
-        val outer = Path().apply {
-            addRoundRect(RectF(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat()), 78f, 78f, Path.Direction.CW)
-        }
-        canvas.clipPath(outer)
-        drawBackground(canvas, model, accent, photo)
-
-        val safeLat = MapCoordinates.clampLatitude(model.lat)
-        val safeLng = MapCoordinates.wrapLongitude(model.lng)
-        val zoom = model.zoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
-
-        val mapHeight = (HEIGHT * model.mapSize.coerceIn(0.18f, 0.48f)).toFloat() - 30f
-        val mapRect = RectF(
-            34f,
-            if (model.mapDock == MapDock.TOP) 36f else HEIGHT - 36f - mapHeight,
-            WIDTH - 34f,
-            if (model.mapDock == MapDock.TOP) 36f + mapHeight else HEIGHT - 36f
-        )
-
-        val panelWidth = WIDTH - 96f
-        val innerWidth = (panelWidth - 84f).toInt()
-        val titlePaint = textPaint(textColor, 76f, serif = true, bold = true)
-        val placePaint = textPaint(subColor, 31f, bold = false)
-        val captionPaint = textPaint(withAlpha(textColor, 224), 34f, bold = false)
-        val datePaint = textPaint(textColor, 31f, bold = true)
-        val coordPaint = textPaint(accent, 25f, bold = true)
-        val coordSubPaint = textPaint(subColor, 22f, bold = false)
-        val headerPaint = textPaint(subColor, 24f, bold = true)
-        val timePaint = textPaint(accent, 32f, bold = true)
-
-        val titleLayout = multiLineLayout(model.title.ifBlank { "ไม่มีชื่อสถานที่" }, titlePaint, innerWidth, 2)
-        val captionLayout = if (model.caption.isNotBlank()) {
-            multiLineLayout(model.caption, captionPaint, innerWidth, 2)
-        } else null
-        val captionHeight = captionLayout?.height ?: 0
-        val panelHeight = 30f + 34f + 18f + titleLayout.height + 12f + 38f + 10f +
-            captionHeight + 18f + 36f + 10f + 30f + 6f + 26f + 32f
-        val panelTop = if (model.mapVisible && model.mapDock == MapDock.TOP) {
-            HEIGHT - 44f - panelHeight
-        } else 44f
-        val panelRect = RectF(48f, panelTop, 48f + panelWidth, panelTop + panelHeight)
-
-        if (model.mapVisible) {
-            drawMap(canvas, context, mapRect, safeLat, safeLng, zoom, model.mapStyle, accent)
-        }
-
-        val panelFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = panelColor }
-        canvas.drawRoundRect(panelRect, 52f, 52f, panelFill)
-        val panelStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = withAlpha(accent, 92)
-            style = Paint.Style.STROKE
-            strokeWidth = 2.5f
-        }
-        canvas.drawRoundRect(panelRect, 52f, 52f, panelStroke)
-
-        var y = panelRect.top + 30f
-        val left = panelRect.left + 42f
-        val right = panelRect.right - 42f
-
-        canvas.drawCircle(left + 9f, y + 16f, 9f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
-        canvas.drawText("STAMPAK • STAMP CAMERA", left + 30f, y + 25f, headerPaint)
-        timePaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(model.timeText.ifBlank { "--:--" }, right, y + 26f, timePaint)
-        timePaint.textAlign = Paint.Align.LEFT
-        y += 34f + 18f
-
-        canvas.save()
-        canvas.translate(left, y)
-        titleLayout.draw(canvas)
-        canvas.restore()
-        y += titleLayout.height + 12f
-
-        drawEllipsized(canvas, model.place.ifBlank { "ระบุสถานที่" }, placePaint, innerWidth.toFloat(), left, y + 27f)
-        y += 38f + 10f
-
-        if (captionLayout != null) {
-            canvas.save()
-            canvas.translate(left, y)
-            captionLayout.draw(canvas)
-            canvas.restore()
-            y += captionLayout.height
-        }
-        y += 18f
-
-        canvas.drawText(model.dateText.ifBlank { "--.--.----" }, left, y + 27f, datePaint)
-        y += 36f + 10f
-
-        canvas.drawText(
-            "${formatLatField(safeLat)}°, ${formatLngField(safeLng)}°  •  Z$zoom",
-            left,
-            y + 23f,
-            coordPaint
-        )
-        y += 30f + 6f
-        drawEllipsized(
-            canvas,
-            "${formatCoordinate(safeLat, true)}  •  ${formatCoordinate(safeLng, false)}",
-            coordSubPaint,
-            innerWidth.toFloat(),
-            left,
-            y + 21f
-        )
-
-        canvas.restore()
-        return bitmap
+        drawStamp(context, canvas, model, safeW.toFloat(), safeH.toFloat(), language)
+        return output
     }
 
-    private fun drawBackground(canvas: Canvas, model: StampModel, accent: Int, photo: Bitmap?) {
-        val colors = when (model.cardTheme) {
-            CardTheme.GLASS -> intArrayOf(0xFF1B2A3D.toInt(), 0xFF0B1220.toInt(), blend(accent, 0xFF0B1220.toInt(), 0.38f))
-            CardTheme.PAPER -> intArrayOf(0xFFF2E8D4.toInt(), 0xFFE2D0AF.toInt(), blend(accent, 0xFFE2D0AF.toInt(), 0.30f))
-            CardTheme.INK -> intArrayOf(0xFF22252D.toInt(), 0xFF090B10.toInt(), blend(accent, 0xFF090B10.toInt(), 0.22f))
-        }
-        val backgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            shader = LinearGradient(0f, 0f, WIDTH * 0.85f, HEIGHT.toFloat(), colors, null, Shader.TileMode.CLAMP)
-        }
-        canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), backgroundPaint)
+    fun renderOverlay(
+        context: Context,
+        model: StampModel,
+        base: Bitmap?,
+        language: AppLanguage = AppLanguage.TH
+    ): Bitmap {
+        val w = base?.width ?: 1200
+        val h = base?.height ?: 1600
+        return render(context, model, base, w, h, language)
+    }
 
-        if (photo != null) {
-            val src = Rect(0, 0, photo.width, photo.height)
-            val scale = max(WIDTH / photo.width.toFloat(), HEIGHT / photo.height.toFloat())
-            val drawW = photo.width * scale
-            val drawH = photo.height * scale
-            val dst = RectF((WIDTH - drawW) / 2f, (HEIGHT - drawH) / 2f, (WIDTH + drawW) / 2f, (HEIGHT + drawH) / 2f)
-            val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            canvas.drawBitmap(photo, src, dst, photoPaint)
-            val shade = Paint().apply {
-                shader = LinearGradient(
-                    0f, 0f, 0f, HEIGHT.toFloat(),
-                    intArrayOf(0x55000000, 0x22000000, 0x88000000.toInt()),
-                    floatArrayOf(0f, 0.5f, 1f),
-                    Shader.TileMode.CLAMP
-                )
+    private fun drawStamp(
+        context: Context,
+        canvas: Canvas,
+        model: StampModel,
+        w: Float,
+        h: Float,
+        language: AppLanguage
+    ) {
+        val unit = min(w, h) / 1000f
+        val pad = 28f * unit
+        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            typeface = typefaceFor(model.font)
+        }
+        val accent = Color.rgb(
+            Color.red(model.accentArgb.toInt()),
+            Color.green(model.accentArgb.toInt()),
+            Color.blue(model.accentArgb.toInt())
+        )
+        val textColor = model.customTextColor?.let { it.toInt() } ?: Color.WHITE
+        textPaint.color = textColor
+
+        if (model.mapVisible) {
+            val size = (w * model.mapSize.coerceIn(0.18f, 0.6f)).coerceAtMost(w * 0.6f)
+            val left = when (model.mapCorner) {
+                MapCorner.BOTTOM_RIGHT, MapCorner.TOP_RIGHT -> w - pad - size
+                else -> pad
             }
-            canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), shade)
-        } else {
-            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(
-                    WIDTH * 0.5f, HEIGHT * 0.30f, WIDTH * 0.8f,
-                    withAlpha(accent, 70), withAlpha(accent, 0), Shader.TileMode.CLAMP
-                )
+            val top = when (model.mapCorner) {
+                MapCorner.TOP_RIGHT, MapCorner.TOP_LEFT -> pad + 70f * unit
+                else -> h - pad - size
             }
-            canvas.drawRect(0f, 0f, WIDTH.toFloat(), HEIGHT.toFloat(), glow)
+            drawMap(
+                context = context,
+                canvas = canvas,
+                model = model,
+                rect = RectF(left, top, left + size, top + size),
+                unit = unit,
+                language = language
+            )
+        }
+
+        val dockLeft = pad
+        val dockTop = if (model.infoDock == InfoDock.TOP_LEFT) pad + 70f * unit else h * 0.48f
+        val dockWidth = w - pad * 2f - if (model.mapVisible && model.mapCorner in listOf(MapCorner.BOTTOM_RIGHT, MapCorner.TOP_RIGHT)) {
+            w * model.mapSize.coerceIn(0.18f, 0.6f) + pad * 0.6f
+        } else 0f
+        val box = RectF(dockLeft, dockTop, max(dockLeft + 260f * unit, dockLeft + dockWidth), h - pad)
+        if (model.showPanelBackground) {
+            val alpha = (model.panelOpacity.coerceIn(0f, 1f) * 255).toInt()
+            val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = backgroundColor(model.cardTheme, alpha)
+            }
+            canvas.drawRoundRect(box, 22f * unit, 22f * unit, panel)
+        }
+
+        var y = dockTop + 58f * unit
+        val left = dockLeft + 22f * unit
+        val maxTextWidth = (box.width() - 44f * unit).coerceAtLeast(120f * unit)
+
+        if (model.showTime && model.timeText.isNotBlank()) {
+            val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textColor
+                textSize = 82f * unit * model.fontScale.coerceIn(0.6f, 1.6f)
+                typeface = Typeface.create(typefaceFor(model.font), Typeface.BOLD)
+                alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+            }
+            val time = fitText(model.timeText, timePaint, maxTextWidth)
+            canvas.drawText(time, left, y, timePaint)
+            val timeWidth = timePaint.measureText(time)
+            val dividerX = left + timeWidth + 18f * unit
+            val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accent
+                strokeWidth = 5f * unit
+                style = Paint.Style.STROKE
+            }
+            canvas.drawLine(dividerX, y - 68f * unit, dividerX, y + 10f * unit, dividerPaint)
+            var dy = y - 38f * unit
+            val datePaint = textPaintFor(textPaint, 34f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.BOLD, model.opacity)
+            if (model.showDate && model.dateText.isNotBlank()) {
+                val date = fitText(model.dateText, datePaint, (left + maxTextWidth - dividerX - 22f * unit).coerceAtLeast(80f * unit))
+                canvas.drawText(date, dividerX + 22f * unit, dy, datePaint)
+            }
+            if (model.weekdayText.isNotBlank()) {
+                dy += 34f * unit
+                val weekdayPaint = textPaintFor(textPaint, 26f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.NORMAL, model.opacity)
+                canvas.drawText(fitText(model.weekdayText, weekdayPaint, maxTextWidth), dividerX + 22f * unit, dy, weekdayPaint)
+            }
+            y += 44f * unit
+        }
+
+        val linePaint = textPaintFor(textPaint, 27f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.NORMAL, model.opacity)
+        val boldPaint = textPaintFor(textPaint, 30f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.BOLD, model.opacity)
+
+        fun line(text: String, bold: Boolean = false, color: Int? = null) {
+            if (text.isBlank() || y > box.bottom - 18f * unit) return
+            val paint = if (bold) boldPaint else linePaint
+            if (color != null) paint.color = color else paint.color = textColor
+            canvas.drawText(fitText(text, paint, maxTextWidth), left, y, paint)
+            y += if (bold) 38f * unit else 33f * unit
+        }
+
+        if (model.showTitle) line(model.title, bold = true, color = accent)
+        if (model.showPlace) line(model.place)
+        if (model.showCaption) line(model.caption)
+        if (model.showCompany) line(model.company)
+        if (model.showEmployee) line(model.employee)
+        if (model.showJobDetail) line(model.jobDetail)
+        if (model.showNote) line(model.note)
+        if (model.showAddress) {
+            StampFormat.addressLines(model).forEach { line(it) }
+        }
+        if (model.showCoordinates && model.hasCoordinates) {
+            val lat = model.latText.trim()
+            val lng = model.lngText.trim()
+            line("${if (language == AppLanguage.TH) "พิกัด" else "GPS"}: $lat, $lng")
+        }
+        if (model.showAltitude) {
+            model.altitudeMeters?.let { line(String.format(java.util.Locale.US, "Alt %.1f m", it)) }
+        }
+        if (model.showAccuracy) {
+            model.accuracyMeters?.let { line(String.format(java.util.Locale.US, "±%.1f m", it)) }
+        }
+
+        // แบรนด์และหมายเลขภาพมุมขวาบน/ขอบขวา
+        val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accent
+            textSize = 30f * unit
+            typeface = Typeface.create(typefaceFor(model.font), Typeface.BOLD)
+            textAlign = Paint.Align.RIGHT
+            alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+        }
+        if (model.showLogo) {
+            canvas.drawText("STAMPAK", w - pad, pad + 28f * unit, brandPaint)
+        }
+        if (model.showPhotoNumber && model.photoNumber.isNotBlank()) {
+            val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textColor
+                textSize = 22f * unit
+                typeface = typefaceFor(model.font)
+                alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+            }
+            canvas.save()
+            canvas.rotate(90f, w - 22f * unit, h - pad - 120f * unit)
+            canvas.drawText(model.photoNumber, w - 22f * unit, h - pad - 120f * unit, numberPaint)
+            canvas.restore()
         }
     }
 
     private fun drawMap(
-        canvas: Canvas,
         context: Context,
+        canvas: Canvas,
+        model: StampModel,
         rect: RectF,
-        lat: Double,
-        lng: Double,
-        zoom: Int,
-        mapStyle: MapStyle,
-        accent: Int
+        unit: Float,
+        language: AppLanguage
     ) {
-        val repository = MapTileRepository(context)
-        val tileSize = 512
-        val center = MapCoordinates.toWorldPixel(lat, lng, zoom, tileSize)
-        val originX = center.first - rect.width() / 2.0
-        val originY = center.second - rect.height() / 2.0
-        val n = 1 shl zoom
-        val minX = floor(originX / tileSize).toInt()
-        val maxX = floor((originX + rect.width()) / tileSize).toInt()
-        val minY = floor(originY / tileSize).toInt()
-        val maxY = floor((originY + rect.height()) / tileSize).toInt()
-
-        canvas.save()
-        val clip = Path().apply {
-            addRoundRect(rect, 42f, 42f, Path.Direction.CW)
-        }
-        canvas.clipPath(clip)
-        val baseColor = when (mapStyle) {
-            MapStyle.STANDARD -> 0xFFE7E3D8.toInt()
-            MapStyle.NIGHT -> 0xFF182233.toInt()
-            MapStyle.RETRO -> 0xFFEADCC2.toInt()
-        }
-        val gridColor = when (mapStyle) {
-            MapStyle.STANDARD -> 0xFFCBC6B9.toInt()
-            MapStyle.NIGHT -> 0xFF2E3D55.toInt()
-            MapStyle.RETRO -> 0xFFC8B18C.toInt()
-        }
-        canvas.drawRect(rect, Paint().apply { color = baseColor })
-        val nightMatrix = ColorMatrix().apply {
-            setSaturation(0.35f)
-            postConcat(ColorMatrix().apply { setScale(0.48f, 0.58f, 0.82f, 1f) })
-        }
-        val retroMatrix = ColorMatrix().apply {
-            setSaturation(0.60f)
-            postConcat(ColorMatrix().apply { setScale(1.06f, 0.94f, 0.78f, 1f) })
-        }
-        val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
-            colorFilter = when (mapStyle) {
-                MapStyle.STANDARD -> null
-                MapStyle.NIGHT -> ColorMatrixColorFilter(nightMatrix)
-                MapStyle.RETRO -> ColorMatrixColorFilter(retroMatrix)
+        val bg = Paint().apply {
+            color = when (model.mapLayer) {
+                MapLayer.STREET -> 0xFFE7E3D8.toInt()
+                MapLayer.SATELLITE, MapLayer.HYBRID -> 0xFF1B2A32.toInt()
             }
         }
-        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = gridColor
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        for (ty in minY..maxY) {
-            if (ty !in 0 until n) continue
-            for (tx in minX..maxX) {
-                val left = rect.left + (tx * tileSize - originX).toFloat()
-                val top = rect.top + (ty * tileSize - originY).toFloat()
-                val wrappedX = Math.floorMod(tx, n)
-                val tile = repository.cached(zoom, wrappedX, ty)?.asAndroidBitmap()
-                val dst = RectF(left, top, left + tileSize, top + tileSize)
-                if (tile != null) {
-                    canvas.drawBitmap(tile, null, dst, tilePaint)
-                } else {
-                    canvas.drawRect(dst, Paint().apply { color = baseColor })
-                    canvas.drawRect(dst, gridPaint)
+        canvas.drawRect(rect, bg)
+        val zoom = model.zoom.coerceIn(3, 18)
+        val hasCoords = model.hasCoordinates
+        var loadedAny = false
+
+        if (hasCoords) {
+            val lat = model.lat.coerceIn(-85.0511, 85.0511)
+            val lng = model.lng
+            val tiles = 1 shl zoom
+            val world = 256.0 * tiles
+            val centerX = (lng + 180.0) / 360.0 * world
+            val sinLat = kotlin.math.sin(Math.toRadians(lat))
+            val centerY = (0.5 - kotlin.math.ln((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * world
+            val viewLeft = centerX - rect.width() / 2.0
+            val viewTop = centerY - rect.height() / 2.0
+            val minTileX = kotlin.math.floor(viewLeft / 256.0).toInt()
+            val maxTileX = kotlin.math.floor((viewLeft + rect.width()) / 256.0).toInt()
+            val minTileY = kotlin.math.floor(viewTop / 256.0).toInt()
+            val maxTileY = kotlin.math.floor((viewTop + rect.height()) / 256.0).toInt()
+
+            canvas.save()
+            canvas.clipRect(rect)
+            val repository = MapTileRepository(context)
+            for (tx in minTileX..maxTileX) {
+                for (ty in minTileY..maxTileY) {
+                    if (ty < 0 || ty >= tiles) continue
+                    val wrappedX = ((tx % tiles) + tiles) % tiles
+                    val tile = repository.loadBlocking(zoom, wrappedX, ty, model.mapLayer, 2500)
+                    val bmp: Bitmap = tile?.asAndroidBitmap() ?: continue
+                    loadedAny = true
+                    val dst = RectF(
+                        rect.left + (tx * 256.0 - viewLeft).toFloat(),
+                        rect.top + (ty * 256.0 - viewTop).toFloat(),
+                        rect.left + ((tx + 1) * 256.0 - viewLeft).toFloat(),
+                        rect.top + ((ty + 1) * 256.0 - viewTop).toFloat()
+                    )
+                    canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
+                    if (model.mapLayer == MapLayer.HYBRID) {
+                        // ชื่อสถานที่ซ้อนทับจากชั้นถนนของผู้ให้บริการเดียวกัน
+                        val labels = repository.loadBlocking(zoom, wrappedX, ty, MapLayer.STREET, 1500)
+                        labels?.let { canvas.drawBitmap(it.asAndroidBitmap(), null, dst, null) }
+                    }
                 }
             }
-        }
-        if (mapStyle == MapStyle.NIGHT) {
-            canvas.drawRect(rect, Paint().apply { color = 0x22000000 })
-        }
-
-        val centerX = rect.centerX()
-        val centerY = rect.centerY()
-        canvas.drawCircle(centerX, centerY + 5f, 43f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x33000000 })
-        canvas.drawCircle(centerX, centerY, 35f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accent })
-        canvas.drawCircle(
-            centerX, centerY, 35f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val cx = rect.centerX()
+            val cy = rect.centerY()
+            if (model.showHeadingCone && model.headingDegrees != null) {
+                val cone = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(110, 255, 214, 102)
+                    style = Paint.Style.FILL
+                }
+                val radius = rect.width() * 0.28f
+                canvas.drawArc(
+                    RectF(cx - radius, cy - radius, cx + radius, cy + radius),
+                    (model.headingDegrees - 90f) - 24f,
+                    48f,
+                    true,
+                    cone
+                )
+            }
+            val pin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = model.pinColorArgb.toInt() }
+            canvas.drawCircle(cx, cy, 9f * unit, pin)
+            val pinStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.STROKE
-                strokeWidth = 6f
+                strokeWidth = 2.5f * unit
             }
-        )
-        canvas.drawCircle(centerX, centerY, 11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-
-        val attribution = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xCCFFFFFF.toInt()
-            textSize = 20f
-            textAlign = Paint.Align.RIGHT
-            setShadowLayer(3f, 0f, 1f, 0x99000000.toInt())
+            canvas.drawCircle(cx, cy, 9f * unit, pinStroke)
+            canvas.restore()
         }
-        canvas.drawText("© OpenStreetMap contributors", rect.right - 18f, rect.bottom - 14f, attribution)
-        canvas.restore()
 
-        canvas.drawRoundRect(
-            rect, 42f, 42f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = withAlpha(accent, 180)
-                style = Paint.Style.STROKE
-                strokeWidth = 3f
+        if (!loadedAny) {
+            val msg = when {
+                !hasCoords -> if (language == AppLanguage.TH) "ไม่มีพิกัด" else "No location"
+                language == AppLanguage.TH -> "แผนที่ออฟไลน์"
+                else -> "Map offline"
             }
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = 24f * unit
+                textAlign = Paint.Align.CENTER
+            }
+            canvas.drawText(msg, rect.centerX(), rect.centerY() + 8f * unit, p)
+        }
+
+        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            style = Paint.Style.STROKE
+            strokeWidth = 5f * unit
+        }
+        canvas.drawRect(rect, border)
+        val attr = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(230, 255, 255, 255)
+            textSize = 16f * unit
+        }
+        canvas.drawText(
+            MapTileRepository.attribution(model.mapLayer),
+            rect.left + 8f * unit,
+            rect.bottom - 7f * unit,
+            attr
         )
     }
 
-    private fun textPaint(color: Int, size: Float, bold: Boolean = false, serif: Boolean = false): TextPaint {
-        val family = if (serif) Typeface.SERIF else Typeface.SANS_SERIF
-        val style = if (bold) Typeface.BOLD else Typeface.NORMAL
-        return TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
+    private fun typefaceFor(font: StampFont): Typeface = when (font) {
+        StampFont.SANS -> Typeface.SANS_SERIF
+        StampFont.SERIF -> Typeface.SERIF
+        StampFont.MONO -> Typeface.MONOSPACE
+    }
+
+    private fun backgroundColor(theme: CardTheme, alpha: Int): Int = when (theme) {
+        CardTheme.GLASS -> Color.argb(alpha, 17, 24, 39)
+        CardTheme.PAPER -> Color.argb(alpha, 66, 48, 32)
+        CardTheme.INK -> Color.argb(alpha, 0, 0, 0)
+    }
+
+    private fun textPaintFor(base: Paint, size: Float, style: Int, opacity: Float): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = base.color
             textSize = size
-            typeface = Typeface.create(family, style)
+            typeface = Typeface.create(base.typeface, style)
+            alpha = (opacity.coerceIn(0.2f, 1f) * 255).toInt()
         }
-    }
 
-    private fun multiLineLayout(text: String, paint: TextPaint, width: Int, maxLines: Int): StaticLayout =
-        StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setMaxLines(maxLines)
-            .setEllipsize(TextUtils.TruncateAt.END)
-            .setLineSpacing(0f, 1.05f)
-            .setIncludePad(false)
-            .build()
-
-    private fun drawEllipsized(
-        canvas: Canvas,
-        text: String,
-        paint: Paint,
-        maxWidth: Float,
-        x: Float,
-        baseline: Float
-    ) {
-        val shown = TextUtils.ellipsize(text, TextPaint(paint), maxWidth, TextUtils.TruncateAt.END).toString()
-        canvas.drawText(shown, x, baseline, paint)
-    }
-
-    private fun withAlpha(color: Int, alpha: Int): Int =
-        (color and 0x00FFFFFF) or ((alpha.coerceIn(0, 255)) shl 24)
-
-    private fun blend(foreground: Int, background: Int, amount: Float): Int {
-        val a = amount.coerceIn(0f, 1f)
-        return Color.argb(
-            255,
-            (Color.red(foreground) * a + Color.red(background) * (1 - a)).toInt(),
-            (Color.green(foreground) * a + Color.green(background) * (1 - a)).toInt(),
-            (Color.blue(foreground) * a + Color.blue(background) * (1 - a)).toInt()
-        )
+    private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
+        if (paint.measureText(text) <= maxWidth) return text
+        var end = text.length
+        while (end > 1 && paint.measureText(text.substring(0, end) + "…") > maxWidth) end--
+        return text.substring(0, end) + "…"
     }
 }
