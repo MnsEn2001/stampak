@@ -185,7 +185,7 @@ object StampFormat {
         day: Int,
         era: YearEra
     ): java.time.LocalDate? {
-        val yearCe = if (era == YearEra.BE && rawYear < 2400) {
+        val yearCe = if (era == YearEra.BE && rawYear > 2400) {
             rawYear - 543
         } else if (era == YearEra.CE && rawYear > 2400) {
             rawYear - 543
