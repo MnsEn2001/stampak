@@ -39,15 +39,9 @@ class MapTileRepository(context: Context) {
     private val appContext = context.applicationContext
     private val cacheDir = File(appContext.cacheDir, "map_tiles").apply { mkdirs() }
 
-    fun cached(z: Int, x: Int, y: Int, layer: MapLayer = MapLayer.STREET): ImageBitmap? {
-        val key = key(layer, z, x, y)
-        memory.get(key)?.let { return it }
-        val file = tileFile(layer, z, x, y)
-        if (!file.exists()) return null
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() ?: return null
-        memory.put(key, bitmap)
-        return bitmap
-    }
+    /** ค้นจากหน่วยความจำเท่านั้น ปลอดภัยสำหรับเรียกใน draw scope ส่วนดิสก์จะโหลดผ่าน request แบบ async */
+    fun cached(z: Int, x: Int, y: Int, layer: MapLayer = MapLayer.STREET): ImageBitmap? =
+        memory.get(key(layer, z, x, y))
 
     fun request(
         z: Int,
@@ -69,6 +63,23 @@ class MapTileRepository(context: Context) {
             synchronized(pending) { pending.remove(key) }
             mainHandler.post { onLoaded(bitmap) }
         }
+    }
+
+    /** โหลดกระเบื้องจากหน่วยความจำหรือดิสก์เท่านั้น ไม่รอเครือข่าย ใช้กับภาพตัวอย่างบนหน้าจอ */
+    fun loadFromCache(
+        z: Int,
+        x: Int,
+        y: Int,
+        layer: MapLayer = MapLayer.STREET
+    ): ImageBitmap? {
+        val key = key(layer, z, x, y)
+        memory.get(key)?.let { return it }
+        val file = tileFile(layer, z, x, y)
+        if (!file.exists()) return null
+        val bitmap = runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+            ?: return null
+        memory.put(key, bitmap)
+        return bitmap
     }
 
     /** ใช้ในงานเรนเดอร์ภาพซึ่งอยู่บนเธรดพื้นหลังแล้ว */

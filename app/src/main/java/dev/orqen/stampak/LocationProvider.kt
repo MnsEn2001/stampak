@@ -105,18 +105,23 @@ class LocationProvider(context: Context) {
 
     private var callback: ((LocationState) -> Unit)? = null
     private var started = false
+    private var updatesRegistered = false
+    private var networkRegistered = false
+    private var sensorRegistered = false
     private var state = LocationState()
     private var lastGeocodedLat: Double? = null
     private var lastGeocodedLng: Double? = null
     private var pendingGeocode: Pair<Double, Double>? = null
     private var useSensorHeading = false
+    private var lastHeadingEmitAt = 0L
+    private var lastEmittedHeading: Float? = null
     private val rotationMatrix = FloatArray(9)
     private val orientation = FloatArray(3)
 
     private val noFixTimeout = Runnable {
         if (state.latitude == null) {
             state = state.copy(
-                gpsStatus = if (!isOnlineNow()) GpsStatus.NO_INTERNET else GpsStatus.UNAVAILABLE
+                gpsStatus = if (!state.isOnline) GpsStatus.NO_INTERNET else GpsStatus.UNAVAILABLE
             )
             emit()
         }
@@ -145,6 +150,12 @@ class LocationProvider(context: Context) {
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
             SensorManager.getOrientation(rotationMatrix, orientation)
             val degrees = ((Math.toDegrees(orientation[0].toDouble()) + 360.0) % 360.0).toFloat()
+            val now = System.currentTimeMillis()
+            val previous = lastEmittedHeading
+            val changed = previous == null || abs(((degrees - previous + 540f) % 360f) - 180f) >= 1.5f
+            if (!changed || now - lastHeadingEmitAt < 400L) return
+            lastHeadingEmitAt = now
+            lastEmittedHeading = degrees
             state = state.copy(headingDegrees = degrees)
             emit()
         }
@@ -154,29 +165,11 @@ class LocationProvider(context: Context) {
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            mainHandler.post {
-                if (!isOnlineNow()) return@post
-                state = state.copy(isOnline = true)
-                refreshEnvironment()
-                state.latitude?.let { lat ->
-                    state.longitude?.let { lng -> maybeGeocode(lat, lng) }
-                }
-            }
+            mainHandler.post { refreshEnvironment() }
         }
 
         override fun onLost(network: Network) {
-            mainHandler.post {
-                val online = isOnlineNow()
-                state = state.copy(
-                    isOnline = online,
-                    addressStatus = if (!online && state.addressStatus != AddressStatus.READY) {
-                        AddressStatus.NO_INTERNET
-                    } else {
-                        state.addressStatus
-                    }
-                )
-                refreshEnvironment()
-            }
+            mainHandler.post { refreshEnvironment() }
         }
     }
 
@@ -187,7 +180,13 @@ class LocationProvider(context: Context) {
             return
         }
         started = true
-        state = LocationState(isOnline = isOnlineNow())
+        updatesRegistered = false
+        networkRegistered = false
+        sensorRegistered = false
+        lastEmittedState = null
+        lastEmittedHeading = null
+        lastHeadingEmitAt = 0L
+        state = LocationState(isOnline = true)
 
         if (!hasLocationPermission()) {
             state = state.copy(gpsStatus = GpsStatus.PERMISSION_REQUIRED)
@@ -195,20 +194,48 @@ class LocationProvider(context: Context) {
             return
         }
 
-        runCatching { connectivityManager.registerDefaultNetworkCallback(networkCallback) }
-        registerHeadingSensor()
-        startLocationUpdates()
         mainHandler.postDelayed(noFixTimeout, 12_000L)
+        worker.execute {
+            if (!started) return@execute
+            val online = runCatching { isOnlineNow() }.getOrDefault(true)
+            mainHandler.post {
+                if (!started) return@post
+                if (!networkRegistered) {
+                    runCatching {
+                        connectivityManager.registerDefaultNetworkCallback(networkCallback)
+                        networkRegistered = true
+                    }
+                }
+                state = state.copy(
+                    isOnline = online,
+                    gpsStatus = if (online) GpsStatus.SEARCHING else GpsStatus.NO_INTERNET
+                )
+                emit()
+                registerHeadingSensor()
+            }
+            startLocationUpdates()
+        }
     }
 
     fun stop() {
         callback = null
         if (!started) return
         started = false
+        updatesRegistered = false
+        if (networkRegistered) {
+            runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
+            networkRegistered = false
+        }
+        if (sensorRegistered) {
+            sensorManager.unregisterListener(sensorListener)
+            sensorRegistered = false
+        }
         mainHandler.removeCallbacks(noFixTimeout)
-        runCatching { locationManager.removeUpdates(locationListener) }
-        runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
-        sensorManager.unregisterListener(sensorListener)
+        runCatching {
+            worker.execute {
+                runCatching { locationManager.removeUpdates(locationListener) }
+            }
+        }
         pendingGeocode = null
     }
 
@@ -227,6 +254,7 @@ class LocationProvider(context: Context) {
 
     @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
+        if (!started) return
         val enabled = buildList {
             if (runCatching { locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)) {
                 add(LocationManager.GPS_PROVIDER)
@@ -236,33 +264,46 @@ class LocationProvider(context: Context) {
             }
         }
         if (enabled.isEmpty()) {
-            state = state.copy(gpsStatus = GpsStatus.GPS_OFF)
-            emit()
+            mainHandler.post {
+                if (started) {
+                    state = state.copy(gpsStatus = GpsStatus.GPS_OFF)
+                    emit()
+                }
+            }
             return
         }
 
-        // ใช้ค่าล่าสุดที่มีอยู่จริงบนอุปกรณ์ก่อนรอสัญญาณใหม่
+        // ใช้ค่าล่าสุดที่มีอยู่จริงบนอุปกรณ์ก่อนรอสัญญาณใหม่ (อ่านบน worker thread)
         var best: Location? = null
         enabled.forEach { provider ->
             runCatching { locationManager.getLastKnownLocation(provider) }.getOrNull()?.let { candidate ->
                 if (best == null || candidate.accuracy < best!!.accuracy) best = candidate
             }
         }
-        best?.let { onRealLocation(it, fromCache = true) }
-
-        enabled.forEach { provider ->
-            runCatching {
-                locationManager.requestLocationUpdates(
-                    provider,
-                    1_000L,
-                    0f,
-                    locationListener,
-                    Looper.getMainLooper()
-                )
-            }
+        val cached = best
+        if (cached != null) {
+            mainHandler.post { if (started) onRealLocation(cached, fromCache = true) }
         }
-        state = state.copy(gpsStatus = if (state.latitude != null) state.gpsStatus else GpsStatus.SEARCHING)
-        emit()
+
+        mainHandler.post {
+            if (!started) return@post
+            if (!updatesRegistered) {
+                enabled.forEach { provider ->
+                    runCatching {
+                        locationManager.requestLocationUpdates(
+                            provider,
+                            1_000L,
+                            0f,
+                            locationListener,
+                            Looper.getMainLooper()
+                        )
+                    }
+                }
+                updatesRegistered = true
+            }
+            state = state.copy(gpsStatus = if (state.latitude != null) state.gpsStatus else GpsStatus.SEARCHING)
+            emit()
+        }
     }
 
     private fun onRealLocation(location: Location, fromCache: Boolean = false) {
@@ -290,9 +331,8 @@ class LocationProvider(context: Context) {
             return
         }
 
-        val online = isOnlineNow()
+        val online = state.isOnline
         val newStatus = when {
-            !isLocationEnabled() -> GpsStatus.GPS_OFF
             accuracy != null && accuracy > 50f -> GpsStatus.WEAK_SIGNAL
             else -> GpsStatus.AVAILABLE
         }
@@ -311,18 +351,26 @@ class LocationProvider(context: Context) {
     }
 
     private fun refreshEnvironment() {
-        val online = isOnlineNow()
-        val enabled = isLocationEnabled()
-        val status = when {
-            !hasLocationPermission() -> GpsStatus.PERMISSION_REQUIRED
-            !enabled -> GpsStatus.GPS_OFF
-            state.latitude != null -> state.gpsStatus
-            !online -> GpsStatus.NO_INTERNET
-            else -> GpsStatus.SEARCHING
+        if (!started) return
+        worker.execute {
+            if (!started) return@execute
+            val online = runCatching { isOnlineNow() }.getOrDefault(false)
+            val enabled = isLocationEnabled()
+            val permission = hasLocationPermission()
+            mainHandler.post {
+                if (!started) return@post
+                val status = when {
+                    !permission -> GpsStatus.PERMISSION_REQUIRED
+                    !enabled -> GpsStatus.GPS_OFF
+                    state.latitude != null -> state.gpsStatus
+                    !online -> GpsStatus.NO_INTERNET
+                    else -> GpsStatus.SEARCHING
+                }
+                state = state.copy(isOnline = online, gpsStatus = status)
+                emit()
+            }
+            if (enabled && permission) startLocationUpdates()
         }
-        state = state.copy(isOnline = online, gpsStatus = status)
-        emit()
-        if (enabled) startLocationUpdates()
     }
 
     private fun isLocationEnabled(): Boolean =
@@ -336,6 +384,7 @@ class LocationProvider(context: Context) {
     }
 
     private fun registerHeadingSensor() {
+        if (sensorRegistered) return
         val rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         if (rotationSensor != null) {
             useSensorHeading = true
@@ -344,6 +393,7 @@ class LocationProvider(context: Context) {
                 rotationSensor,
                 SensorManager.SENSOR_DELAY_UI
             )
+            sensorRegistered = true
         } else {
             useSensorHeading = false
         }
@@ -389,7 +439,7 @@ class LocationProvider(context: Context) {
                                 district = "",
                                 postalCode = ""
                             ),
-                            addressStatus = if (isOnlineNow()) AddressStatus.UNAVAILABLE else AddressStatus.NO_INTERNET
+                            addressStatus = if (state.isOnline) AddressStatus.UNAVAILABLE else AddressStatus.NO_INTERNET
                         )
                     }
                     emit()
@@ -435,7 +485,12 @@ class LocationProvider(context: Context) {
         }
     }
 
+    private var lastEmittedState: LocationState? = null
+
     private fun emit() {
-        callback?.invoke(state)
+        val snapshot = state
+        if (snapshot == lastEmittedState) return
+        lastEmittedState = snapshot
+        if (started) callback?.invoke(snapshot)
     }
 }

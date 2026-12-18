@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,7 @@ fun CameraScreen(
     val provider = remember { LocationProvider(context) }
     var location by remember { mutableStateOf(LocationState()) }
     var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    var askedPermission by rememberSaveable { mutableStateOf(false) }
     var hasCamera by remember {
         mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
     }
@@ -89,7 +91,8 @@ fun CameraScreen(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
     }
     LaunchedEffect(Unit) {
-        if (!hasCamera || !hasLocation) {
+        if (!askedPermission && (!hasCamera || !hasLocation)) {
+            askedPermission = true
             permissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.CAMERA,
@@ -99,23 +102,44 @@ fun CameraScreen(
             )
         }
     }
-    LaunchedEffect(hasLocation) {
-        if (hasLocation) {
+    DisposableEffect(provider, hasLocation) {
+        val active = hasLocation
+        if (active) {
             provider.start { location = it }
         } else {
             location = LocationState(gpsStatus = GpsStatus.PERMISSION_REQUIRED)
         }
-    }
-    DisposableEffect(Unit) {
         onDispose {
-            provider.stop()
-            provider.close()
+            if (active) provider.stop()
         }
     }
-    LaunchedEffect(Unit) {
+    DisposableEffect(provider) {
+        onDispose { provider.close() }
+    }
+    // เมื่อผู้ใช้กลับมาจากหน้าตั้งค่าสิทธิ์ ให้ตรวจสถานะสิทธิ์อีกครั้งและขอผูกกล้องทันที
+    val lifecycle = lifecycleOwner.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = object : androidx.lifecycle.LifecycleEventObserver {
+            override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: androidx.lifecycle.Lifecycle.Event) {
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                    val grantedCamera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    val grantedLocation = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                    if (grantedCamera != hasCamera) hasCamera = grantedCamera
+                    if (grantedLocation != hasLocation) hasLocation = grantedLocation
+                }
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(settings.timePattern) {
+        val showsSeconds = settings.timePattern == TimePattern.H24_HMS || settings.timePattern == TimePattern.H12_HMS
         while (true) {
-            now = System.currentTimeMillis()
-            delay(1000)
+            val current = System.currentTimeMillis()
+            // ไม่แสดงวินาที: ปัดเวลาเป็นต้นนาที ค่า state จึงไม่เปลี่ยนถ้าไม่ข้ามนาที
+            now = if (showsSeconds) current else current - (current % 60_000L)
+            delay(if (showsSeconds) 1_000L else 5_000L)
         }
     }
 
@@ -173,32 +197,38 @@ fun CameraScreen(
     }
 
     // ผูกกล้องครั้งเดียวต่อการเปลี่ยนเลนส์ ไม่ผูกใหม่ทุกเฟรมหรือทุกวินาที
-    LaunchedEffect(hasCamera, lensFacing, settings.cameraQuality, lifecycleOwner) {
-        if (!hasCamera) return@LaunchedEffect
+    LaunchedEffect(hasCamera, lensFacing, settings.cameraQuality) {
+        if (!hasCamera) {
+            imageCapture = null
+            cameraControl = null
+            return@LaunchedEffect
+        }
         runCatching {
             val cameraProvider = awaitCameraProvider(context)
-            val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-            val capture = ImageCapture.Builder()
-                .apply {
-                    when (settings.cameraQuality) {
-                        CameraQuality.STANDARD -> setTargetResolution(android.util.Size(1280, 960))
-                        CameraQuality.HIGH -> setTargetResolution(android.util.Size(1920, 1440))
-                        CameraQuality.MAX -> Unit
+            withContext(Dispatchers.Main.immediate) {
+                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val capture = ImageCapture.Builder()
+                    .apply {
+                        when (settings.cameraQuality) {
+                            CameraQuality.STANDARD -> setTargetResolution(android.util.Size(1280, 960))
+                            CameraQuality.HIGH -> setTargetResolution(android.util.Size(1920, 1440))
+                            CameraQuality.MAX -> Unit
+                        }
                     }
-                }
-                .build()
-            cameraProvider.unbindAll()
-            val camera = cameraProvider.bindToLifecycle(
-                lifecycleOwner,
-                CameraSelector.Builder().requireLensFacing(lensFacing).build(),
-                preview,
-                capture
-            )
-            imageCapture = capture
-            cameraControl = camera.cameraControl
-            camera.cameraControl.enableTorch(torchOn)
-            camera.cameraControl.setLinearZoom(zoom.coerceIn(0f, 1f))
-            capture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+                    .build()
+                cameraProvider.unbindAll()
+                val camera = cameraProvider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.Builder().requireLensFacing(lensFacing).build(),
+                    preview,
+                    capture
+                )
+                imageCapture = capture
+                cameraControl = camera.cameraControl
+                camera.cameraControl.enableTorch(torchOn)
+                camera.cameraControl.setLinearZoom(zoom.coerceIn(0f, 1f))
+                capture.flashMode = if (flashOn) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+            }
         }.onFailure { status = "เปิดกล้องไม่สำเร็จ: ${it.message}" }
     }
 
@@ -341,9 +371,12 @@ private suspend fun awaitCameraProvider(context: android.content.Context): Proce
         val future = ProcessCameraProvider.getInstance(context)
         future.addListener(
             {
-                runCatching { future.get() }
-                    .onSuccess { provider -> if (continuation.isActive) continuation.resume(provider) }
-                    .onFailure { error -> if (continuation.isActive) continuation.resumeWithException(error) }
+                try {
+                    val provider = future.get()
+                    if (continuation.isActive) continuation.resume(provider)
+                } catch (error: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(error)
+                }
             },
             ContextCompat.getMainExecutor(context)
         )

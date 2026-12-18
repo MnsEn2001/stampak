@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             val context = LocalContext.current
-            val initialSettings = remember { AppPreferences.loadSettings(context) }
+            val initialSettings = remember(context) { AppPreferences.loadSettings(context) }
             StampakTheme(darkTheme = initialSettings.darkTheme) {
                 StampakApp()
             }
@@ -98,9 +98,17 @@ private fun StampakApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(AppTab.CAMERA) }
-    var settings by remember { mutableStateOf(AppPreferences.loadSettings(context)) }
-    var templates by remember { mutableStateOf(AppPreferences.loadTemplates(context)) }
-    var photos by remember { mutableStateOf(PhotoRepository.listPhotos(context)) }
+    val initialPrefs = remember(context) {
+        AppPreferences.loadSettings(context) to AppPreferences.loadTemplates(context)
+    }
+    var settings by remember { mutableStateOf(initialPrefs.first) }
+    var templates by remember { mutableStateOf(initialPrefs.second) }
+    var photos by remember { mutableStateOf<List<PhotoRecord>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        photos = withContext(Dispatchers.IO) {
+            runCatching { PhotoRepository.listPhotos(context.applicationContext) }.getOrDefault(emptyList())
+        }
+    }
     var editingRecord by remember { mutableStateOf<PhotoRecord?>(null) }
     var pickerMessage by remember { mutableStateOf<String?>(null) }
 
@@ -110,11 +118,22 @@ private fun StampakApp() {
     }
 
     fun reloadPhotos() {
-        photos = PhotoRepository.listPhotos(context)
+        val appContext = context.applicationContext
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { PhotoRepository.listPhotos(appContext) }.getOrDefault(emptyList())
+            }
+            photos = loaded
+        }
     }
 
     fun reloadTemplates() {
-        templates = AppPreferences.loadTemplates(context)
+        val appContext = context.applicationContext
+        scope.launch {
+            templates = withContext(Dispatchers.IO) {
+                runCatching { AppPreferences.loadTemplates(appContext) }.getOrDefault(TemplateCatalog.builtIns)
+            }
+        }
     }
 
     val importLauncher = rememberLauncherForActivityResult(

@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -35,20 +38,28 @@ fun StampPreview(
     val context = LocalContext.current
     var rendered by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(model, source, language) {
+        // หน่วงสั้น ๆ เพื่อรวมการเปลี่ยนแปลงที่ถี่เกินไปให้เรนเดอร์ครั้งเดียว
+        delay(150)
+        currentCoroutineContext().ensureActive()
+        val rawW = (source?.width ?: 1200).coerceAtLeast(1)
+        val rawH = (source?.height ?: 1600).coerceAtLeast(1)
+        val scale = minOf(1f, 720f / rawW, 960f / rawH)
+        val targetW = (rawW * scale).toInt().coerceAtLeast(1)
+        val targetH = (rawH * scale).toInt().coerceAtLeast(1)
         val bitmap = withContext(Dispatchers.Default) {
-            val width = source?.width?.coerceAtLeast(1) ?: 1200
-            val height = source?.height?.coerceAtLeast(1) ?: 1600
             runCatching {
                 StampBitmapRenderer.render(
                     context = context,
                     model = model,
                     source = source?.asAndroidBitmap(),
-                    width = width,
-                    height = height,
-                    language = language
+                    width = targetW,
+                    height = targetH,
+                    language = language,
+                    cacheOnlyMap = true
                 ).asImageBitmap()
             }.getOrNull()
         }
+        currentCoroutineContext().ensureActive()
         rendered = bitmap
     }
     Box(modifier.then(if (transparentBackground) Modifier else Modifier.background(Color(0xFF111827)))) {

@@ -25,7 +25,8 @@ object StampBitmapRenderer {
         source: Bitmap?,
         width: Int,
         height: Int,
-        language: AppLanguage = AppLanguage.TH
+        language: AppLanguage = AppLanguage.TH,
+        cacheOnlyMap: Boolean = false
     ): Bitmap {
         val safeW = width.coerceAtLeast(1)
         val safeH = height.coerceAtLeast(1)
@@ -39,7 +40,7 @@ object StampBitmapRenderer {
                 Paint(Paint.FILTER_BITMAP_FLAG)
             )
         }
-        drawStamp(context, canvas, model, safeW.toFloat(), safeH.toFloat(), language)
+        drawStamp(context, canvas, model, safeW.toFloat(), safeH.toFloat(), language, cacheOnlyMap)
         return output
     }
 
@@ -60,7 +61,8 @@ object StampBitmapRenderer {
         model: StampModel,
         w: Float,
         h: Float,
-        language: AppLanguage
+        language: AppLanguage,
+        cacheOnlyMap: Boolean
     ) {
         val unit = min(w, h) / 1000f
         val pad = 28f * unit
@@ -92,7 +94,8 @@ object StampBitmapRenderer {
                 model = model,
                 rect = RectF(left, top, left + size, top + size),
                 unit = unit,
-                language = language
+                language = language,
+                cacheOnlyMap = cacheOnlyMap
             )
         }
 
@@ -209,7 +212,8 @@ object StampBitmapRenderer {
         model: StampModel,
         rect: RectF,
         unit: Float,
-        language: AppLanguage
+        language: AppLanguage,
+        cacheOnlyMap: Boolean
     ) {
         val bg = Paint().apply {
             color = when (model.mapLayer) {
@@ -244,7 +248,11 @@ object StampBitmapRenderer {
                 for (ty in minTileY..maxTileY) {
                     if (ty < 0 || ty >= tiles) continue
                     val wrappedX = ((tx % tiles) + tiles) % tiles
-                    val tile = repository.loadBlocking(zoom, wrappedX, ty, model.mapLayer, 2500)
+                    val tile = if (cacheOnlyMap) {
+                        repository.loadFromCache(zoom, wrappedX, ty, model.mapLayer)
+                    } else {
+                        repository.loadBlocking(zoom, wrappedX, ty, model.mapLayer, 2500)
+                    }
                     val bmp: Bitmap = tile?.asAndroidBitmap() ?: continue
                     loadedAny = true
                     val dst = RectF(
@@ -256,7 +264,11 @@ object StampBitmapRenderer {
                     canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
                     if (model.mapLayer == MapLayer.HYBRID) {
                         // ชื่อสถานที่ซ้อนทับจากชั้นถนนของผู้ให้บริการเดียวกัน
-                        val labels = repository.loadBlocking(zoom, wrappedX, ty, MapLayer.STREET, 1500)
+                        val labels = if (cacheOnlyMap) {
+                            repository.loadFromCache(zoom, wrappedX, ty, MapLayer.STREET)
+                        } else {
+                            repository.loadBlocking(zoom, wrappedX, ty, MapLayer.STREET, 1500)
+                        }
                         labels?.let { canvas.drawBitmap(it.asAndroidBitmap(), null, dst, null) }
                     }
                 }
