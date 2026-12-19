@@ -72,8 +72,13 @@ fun StampPreview(
             val zoom = model.zoom.coerceIn(3, 18)
             val centerX = MapCoordinates.toTileX(model.lng, zoom)
             val centerY = MapCoordinates.toTileY(model.lat, zoom)
-            // ถ้ากระเบื้องกลางภาพอยู่ในแคชแล้ว รอบแรกวาดครบแล้ว ไม่ต้องเรนเดอร์ซ้ำให้เปลืองแรง
-            if (repository.cached(zoom, centerX, centerY, model.mapLayer) == null) {
+            // ตรวจกระเบื้องรอบจุดด้วย ไม่ใช่แค่แผ่นกลาง เพื่อไม่ให้ขอบแผนที่ขาดค้างเมื่อเลื่อนหรือซูม
+            val cacheIncomplete = (-1..1).any { dy ->
+                (-1..1).any { dx ->
+                    repository.cached(zoom, centerX + dx, centerY + dy, model.mapLayer) == null
+                }
+            }
+            if (cacheIncomplete) {
                 var attempt = 0
                 while (attempt < 3) {
                     val bitmap = draw(networkMap = true)
