@@ -98,9 +98,9 @@ object StampBitmapRenderer {
             layout.dockBox.bottom
         )
         if (model.showPanelBackground) {
-            val alpha = (model.panelOpacity.coerceIn(0f, 1f) * 255).toInt()
+            val panelAlpha = (model.panelOpacity.coerceIn(0f, 1f) * 255).toInt()
             val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = backgroundColor(model.cardTheme, alpha)
+                color = backgroundColor(model.cardTheme, panelAlpha)
             }
             val radius = StampMetrics.PANEL_RADIUS * unit
             canvas.drawRoundRect(box, radius, radius, panel)
