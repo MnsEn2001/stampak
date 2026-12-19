@@ -114,7 +114,9 @@ object StampBitmapRenderer {
         val maxTextWidth = layout.maxTextWidth
 
         if (hasHeader) {
-            val hasRightHeader = (model.showDate && model.dateText.isNotBlank()) || model.weekdayText.isNotBlank()
+            val hasDate = model.showDate && model.dateText.isNotBlank()
+            val hasWeekday = model.weekdayText.isNotBlank()
+            val hasRightHeader = hasDate || hasWeekday
             val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
                 textSize = StampMetrics.TIME_SIZE * unit * fitScale
@@ -125,45 +127,60 @@ object StampBitmapRenderer {
             timePaint.textSize = fittedTextSize(model.timeText, timePaint, timeCap, 0.58f)
             val time = fitText(model.timeText, timePaint, timeCap)
             canvas.drawText(time, left, headerBaselineY, timePaint)
-            val timeWidth = timePaint.measureText(time)
-            val dividerX = left + timeWidth + 12f * unit * fitScale
+            val dividerX = if (hasRightHeader) {
+                left + maxTextWidth * 0.585f
+            } else {
+                left + timePaint.measureText(time) + 12f * unit * fitScale
+            }
+            val dividerTop = headerBaselineY - timePaint.textSize * 0.82f
+            val dividerBottom = headerBaselineY + timePaint.textSize * 0.06f
             val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accent
                 strokeWidth = 4f * unit * fitScale
                 style = Paint.Style.STROKE
             }
-            canvas.drawLine(
-                dividerX,
-                headerBaselineY - timePaint.textSize * 0.84f,
-                dividerX,
-                headerBaselineY + timePaint.textSize * 0.12f,
-                dividerPaint
-            )
-            val rightX = dividerX + 16f * unit * fitScale
-            val rightWidth = (left + maxTextWidth - rightX).coerceAtLeast(60f * unit * fitScale)
-            var dy = headerBaselineY - timePaint.textSize * 0.46f
-            val datePaint = textPaintFor(
-                textPaint,
-                StampMetrics.DATE_SIZE * unit * fitScale,
-                Typeface.BOLD,
-                model.opacity
-            )
-            if (model.showDate && model.dateText.isNotBlank()) {
-                datePaint.textSize = fittedTextSize(model.dateText, datePaint, rightWidth, 0.42f)
-                canvas.drawText(fitText(model.dateText, datePaint, rightWidth), rightX, dy, datePaint)
-            }
-            if (model.weekdayText.isNotBlank()) {
-                if (model.showDate && model.dateText.isNotBlank()) {
-                    dy += datePaint.textSize * 1.02f
-                }
+            canvas.drawLine(dividerX, dividerTop, dividerX, dividerBottom, dividerPaint)
+            if (hasRightHeader) {
+                val rightX = left + maxTextWidth * 0.60f
+                val rightWidth = (left + maxTextWidth - rightX).coerceAtLeast(60f * unit * fitScale)
+                val datePaint = textPaintFor(
+                    textPaint,
+                    StampMetrics.DATE_SIZE * unit * fitScale,
+                    Typeface.BOLD,
+                    model.opacity
+                )
                 val weekdayPaint = textPaintFor(
                     textPaint,
                     StampMetrics.WEEKDAY_SIZE * unit * fitScale,
                     Typeface.NORMAL,
                     model.opacity
                 )
-                weekdayPaint.textSize = fittedTextSize(model.weekdayText, weekdayPaint, rightWidth, 0.42f)
-                canvas.drawText(fitText(model.weekdayText, weekdayPaint, rightWidth), rightX, dy, weekdayPaint)
+                val dateText = if (hasDate) {
+                    datePaint.textSize = fittedTextSize(model.dateText, datePaint, rightWidth, 0.42f)
+                    fitText(model.dateText, datePaint, rightWidth)
+                } else {
+                    ""
+                }
+                val weekdayText = if (hasWeekday) {
+                    weekdayPaint.textSize = fittedTextSize(model.weekdayText, weekdayPaint, rightWidth, 0.42f)
+                    fitText(model.weekdayText, weekdayPaint, rightWidth)
+                } else {
+                    ""
+                }
+                // จัดกึ่งกลางแนวตั้งของบล็อกวันที่/วันในสัปดาห์ให้ตรงกับหัวเวลา
+                val centerY = (dividerTop + dividerBottom) / 2f
+                if (hasDate && hasWeekday) {
+                    val dateCap = datePaint.textSize * 0.72f
+                    val weekdayCap = weekdayPaint.textSize * 0.72f
+                    val gap = datePaint.textSize * 0.28f
+                    val blockTop = centerY - (dateCap + gap + weekdayCap) / 2f
+                    canvas.drawText(dateText, rightX, blockTop + dateCap, datePaint)
+                    canvas.drawText(weekdayText, rightX, blockTop + dateCap + gap + weekdayCap, weekdayPaint)
+                } else if (hasDate) {
+                    canvas.drawText(dateText, rightX, centerY + datePaint.textSize * 0.36f, datePaint)
+                } else if (hasWeekday) {
+                    canvas.drawText(weekdayText, rightX, centerY + weekdayPaint.textSize * 0.36f, weekdayPaint)
+                }
             }
         }
 

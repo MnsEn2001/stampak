@@ -27,8 +27,14 @@ fun SettingsScreen(
     fun nextDate() = DatePattern.values()[(settings.datePattern.ordinal + 1) % DatePattern.values().size]
     fun nextTime() = TimePattern.values()[(settings.timePattern.ordinal + 1) % TimePattern.values().size]
     fun nextCamera() = CameraQuality.values()[(settings.cameraQuality.ordinal + 1) % CameraQuality.values().size]
-    fun nextLayer() = MapLayer.values()[(settings.mapLayer.ordinal + 1) % MapLayer.values().size]
-    fun nextStyle() = MapStyle.values()[(settings.mapStyle.ordinal + 1) % MapStyle.values().size]
+    fun nextLayer(): MapLayer? {
+        val options = listOf<MapLayer?>(null) + MapLayer.values().toList()
+        return options[(options.indexOf(settings.mapLayer) + 1) % options.size]
+    }
+    fun nextStyle(): MapStyle? {
+        val options = listOf<MapStyle?>(null) + MapStyle.values().toList()
+        return options[(options.indexOf(settings.mapStyle) + 1) % options.size]
+    }
     fun nextFormat() = ExportFormat.values()[(settings.exportFormat.ordinal + 1) % ExportFormat.values().size]
     fun nextResolution() = ExportResolution.values()[(settings.exportResolution.ordinal + 1) % ExportResolution.values().size]
     fun nextTemplate() = templates[(templates.indexOfFirst { it.id == settings.defaultTemplateId } + 1).coerceAtLeast(0) % templates.size]
@@ -62,10 +68,18 @@ fun SettingsScreen(
             OptionRow(if (th) "เทมเพลตเริ่มต้น" else "Default template", nextTemplateIf(settings, templates).name(settings.language)) {
                 onSettingsChanged(settings.copy(defaultTemplateId = nextTemplate().id))
             }
-            OptionRow(if (th) "ประเภทแผนที่" else "Map layer", if (th) settings.mapLayer.labelTh else settings.mapLayer.labelEn) {
+            OptionRow(
+                if (th) "ประเภทแผนที่" else "Map layer",
+                settings.mapLayer?.let { if (th) it.labelTh else it.labelEn }
+                    ?: if (th) "ตามเทมเพลต" else "Use template"
+            ) {
                 onSettingsChanged(settings.copy(mapLayer = nextLayer()))
             }
-            OptionRow(if (th) "สไตล์แผนที่" else "Map style", if (th) settings.mapStyle.labelTh else settings.mapStyle.labelEn) {
+            OptionRow(
+                if (th) "สไตล์แผนที่" else "Map style",
+                settings.mapStyle?.let { if (th) it.labelTh else it.labelEn }
+                    ?: if (th) "ตามเทมเพลต" else "Use template"
+            ) {
                 onSettingsChanged(settings.copy(mapStyle = nextStyle()))
             }
             OptionRow(if (th) "หน่วยวัด" else "Units", if (th) settings.units.labelTh else settings.units.labelEn) {

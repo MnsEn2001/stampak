@@ -248,8 +248,8 @@ object StampFormat {
         photoNumber: String
     ): StampModel {
         val base = StampModel().withTemplateVisuals(template).copy(
-            mapLayer = settings.mapLayer,
-            mapStyle = settings.mapStyle,
+            mapLayer = settings.mapLayer ?: template.mapLayer,
+            mapStyle = settings.mapStyle ?: template.mapStyle,
             showLogo = settings.showLogo && template.showLogo,
             showPhotoNumber = settings.showPhotoNumber && template.showPhotoNumber,
             photoNumber = photoNumber

@@ -174,19 +174,23 @@ class MapTileRepository(context: Context) {
     }
 
     private fun downloadSatellite(z: Int, x: Int, y: Int): Bitmap? {
-        val bytes = downloadBytes(
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
-        ) ?: return null
-        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+        // ลองเซิร์ฟเวอร์ภาพดาวเทียมของ Esri ทั้งสองโฮสต์ และลองซ้ำอีกครั้งเมื่อโหลดพลาด
+        val urls = listOf(
+            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x",
+            "https://services.arcgisonline.com/arcgis/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
+        )
+        for (url in urls) {
+            repeat(2) {
+                val bytes = downloadBytes(url) ?: return@repeat
+                val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                if (bitmap != null) return bitmap
+            }
+        }
+        return null
     }
 
     private fun downloadHybrid(z: Int, x: Int, y: Int): Bitmap? {
-        val baseBytes = downloadBytes(
-            "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
-        ) ?: return null
-        val base = runCatching {
-            BitmapFactory.decodeByteArray(baseBytes, 0, baseBytes.size)
-        }.getOrNull() ?: return null
+        val base = downloadSatellite(z, x, y) ?: return null
         val labelBytes = downloadBytes(
             "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/$z/$y/$x"
         )

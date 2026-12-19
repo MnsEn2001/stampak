@@ -206,8 +206,8 @@ object StampLayoutCalculator {
         mapBox?.let { hits.add(StampHit(StampElement.MAP, it)) }
 
         if (hasHeader) {
-            val headerTop = headerBaselineY - StampMetrics.TIME_SIZE * unit * fitScale
-            val headerBottom = headerBaselineY + 8f * unit * fitScale
+            val headerTop = headerBaselineY - StampMetrics.TIME_SIZE * 0.62f * unit * fitScale
+            val headerBottom = headerBaselineY + 10f * unit * fitScale
             val hasDate = model.showDate && model.dateText.isNotBlank()
             val hasWeekday = model.weekdayText.isNotBlank()
             val hasRightHeader = hasDate || hasWeekday
@@ -221,7 +221,7 @@ object StampLayoutCalculator {
             if (hasRightHeader) {
                 val rightLeft = contentLeft + maxTextWidth * 0.60f
                 val right = contentLeft + maxTextWidth
-                val midY = headerTop + (headerBottom - headerTop) * 0.52f
+                val midY = headerTop + (headerBottom - headerTop) * 0.54f
                 when {
                     hasDate && hasWeekday -> {
                         hits.add(StampHit(StampElement.DATE, StampBox(rightLeft, headerTop, right, midY)))

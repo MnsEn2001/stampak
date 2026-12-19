@@ -63,6 +63,8 @@ fun StampTapEditor(
     model: StampModel,
     language: AppLanguage,
     onModelChange: (StampModel) -> Unit,
+    onUseCurrentLocation: (() -> Unit)? = null,
+    locationBusy: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val th = language == AppLanguage.TH
@@ -450,6 +452,19 @@ private fun OverlayEditorContent(
                     }
                 }
             }
+            if (onUseCurrentLocation != null) {
+                OverlayPillRow {
+                    OverlayPill(
+                        text = if (locationBusy) {
+                            if (th) "กำลังหาตำแหน่ง..." else "Locating..."
+                        } else {
+                            if (th) "ใช้ตำแหน่งปัจจุบัน" else "Use current location"
+                        },
+                        selected = false,
+                        accent = accent
+                    ) { if (!locationBusy) onUseCurrentLocation() }
+                }
+            }
         }
 
         StampElement.BRAND -> {
@@ -593,6 +608,19 @@ private fun OverlayEditorContent(
                     color = Color(0xFFFFB4A2),
                     fontSize = 10.sp
                 )
+            }
+            if (onUseCurrentLocation != null) {
+                OverlayPillRow {
+                    OverlayPill(
+                        text = if (locationBusy) {
+                            if (th) "กำลังหาตำแหน่ง..." else "Locating..."
+                        } else {
+                            if (th) "ใช้ตำแหน่งปัจจุบัน" else "Use current location"
+                        },
+                        selected = false,
+                        accent = accent
+                    ) { if (!locationBusy) onUseCurrentLocation() }
+                }
             }
         }
 

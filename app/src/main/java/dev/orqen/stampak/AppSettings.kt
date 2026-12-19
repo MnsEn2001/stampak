@@ -38,8 +38,10 @@ data class AppSettings(
     val cameraQuality: CameraQuality = CameraQuality.HIGH,
     val exportQuality: Int = 92,
     val defaultTemplateId: String = "classic_gps",
-    val mapLayer: MapLayer = MapLayer.STREET,
-    val mapStyle: MapStyle = MapStyle.STANDARD,
+    /** null = ใช้ประเภทแผนที่ตามเทมเพลตที่เลือก */
+    val mapLayer: MapLayer? = MapLayer.SATELLITE,
+    /** null = ใช้สไตล์แผนที่ตามเทมเพลตที่เลือก */
+    val mapStyle: MapStyle? = null,
     val units: UnitSystem = UnitSystem.METRIC,
     val saveOriginal: Boolean = true,
     val exportFormat: ExportFormat = ExportFormat.JPEG,

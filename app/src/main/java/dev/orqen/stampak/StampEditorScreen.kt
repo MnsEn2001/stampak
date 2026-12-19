@@ -1,5 +1,11 @@
 package dev.orqen.stampak
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,24 +30,36 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import java.util.TimeZone
 import kotlin.math.roundToInt
 
@@ -50,6 +68,28 @@ private val MutedInk = Color(0xFF6B655B)
 private val PaperBackground = Color(0xFFF4F0E8)
 private val SoftPanel = Color(0xFFFFFBF4)
 private val LineSoft = Color(0xFFE2DACB)
+private val FieldContainer = Color(0xFFFFFDF8)
+private val FieldBorder = Color(0xFF9A9082)
+private val ErrorInk = Color(0xFFB0493A)
+
+/** สีช่องกรอกที่การันตีความต่างจากพื้นหลังกระดาษ ไม่ขึ้นกับธีมมืด/สว่างของระบบ */
+@Composable
+private fun editorFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = InkColor,
+    unfocusedTextColor = InkColor,
+    disabledTextColor = MutedInk,
+    errorTextColor = InkColor,
+    focusedContainerColor = FieldContainer,
+    unfocusedContainerColor = FieldContainer,
+    disabledContainerColor = Color(0xFFF0EBE0),
+    cursorColor = InkColor,
+    focusedBorderColor = InkColor,
+    unfocusedBorderColor = FieldBorder,
+    errorBorderColor = ErrorInk,
+    focusedLabelColor = InkColor,
+    unfocusedLabelColor = MutedInk,
+    errorLabelColor = ErrorInk
+)
 
 /**
  * หน้าจอแก้ไขแสตมป์: แก้ไขได้ทั้งข้อความ วันที่ เวลา พิกัด ที่อยู่ แผนที่ และรูปแบบ
@@ -67,7 +107,8 @@ fun StampEditorScreen(
     onClearPhoto: () -> Unit,
     onSave: () -> Unit,
     onShare: () -> Unit,
-    language: AppLanguage = AppLanguage.TH
+    language: AppLanguage = AppLanguage.TH,
+    preferCurrentLocation: Boolean = false
 ) {
     val parsedLat = parseLatitude(model.latText)
     val parsedLng = parseLongitude(model.lngText)
@@ -77,6 +118,93 @@ fun StampEditorScreen(
     val previewAspect = photo?.let { it.width.toFloat() / it.height.coerceAtLeast(1).toFloat() }
         ?.takeIf { it.isFinite() && it > 0.2f && it < 5f }
         ?: 0.75f
+
+    val context = LocalContext.current
+    val locationProvider = remember { LocationProvider(context) }
+    var locationState by remember { mutableStateOf(LocationState()) }
+    var locationActive by remember { mutableStateOf(false) }
+    var locationBusy by remember { mutableStateOf(false) }
+    var locationMessage by remember { mutableStateOf<String?>(null) }
+    var autoLocationTried by remember(model.photoNumber) { mutableStateOf(false) }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        if (hasLocationPermission(context)) {
+            locationMessage = if (th) "กำลังค้นหาตำแหน่ง..." else "Searching for location..."
+            locationBusy = true
+            locationActive = true
+        } else {
+            locationBusy = false
+            locationActive = false
+            locationMessage = if (th) "ต้องอนุญาตสิทธิ์ตำแหน่ง" else "Location permission required"
+        }
+    }
+
+    fun requestCurrentLocation() {
+        if (hasLocationPermission(context)) {
+            locationMessage = if (th) "กำลังค้นหาตำแหน่ง..." else "Searching for location..."
+            locationBusy = true
+            locationActive = true
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
+
+    DisposableEffect(locationActive, locationProvider) {
+        if (locationActive) locationProvider.start { locationState = it } else locationProvider.stop()
+        onDispose { if (locationActive) locationProvider.stop() }
+    }
+
+    LaunchedEffect(locationState, locationActive) {
+        if (!locationActive) return@LaunchedEffect
+        val lat = locationState.latitude
+        val lng = locationState.longitude
+        if (lat != null && lng != null) {
+            onModelChange(applyCurrentLocation(model, locationState))
+            locationBusy = false
+            locationActive = false
+            locationProvider.stop()
+            locationMessage = if (th) {
+                "ใช้พิกัดปัจจุบันแล้ว (${formatLatField(lat)}°, ${formatLngField(lng)}°)"
+            } else {
+                "Using current location (${formatLatField(lat)}°, ${formatLngField(lng)}°)"
+            }
+        } else if (locationState.gpsStatus == GpsStatus.PERMISSION_REQUIRED ||
+            locationState.gpsStatus == GpsStatus.UNAVAILABLE ||
+            locationState.gpsStatus == GpsStatus.GPS_OFF
+        ) {
+            locationBusy = false
+            locationActive = false
+            locationProvider.stop()
+            locationMessage = locationState.statusText(language)
+        }
+    }
+
+    LaunchedEffect(locationBusy) {
+        if (!locationBusy) return@LaunchedEffect
+        delay(15_000)
+        if (locationBusy) {
+            locationBusy = false
+            locationActive = false
+            locationProvider.stop()
+            locationMessage = if (th) "ค้นหาตำแหน่งไม่สำเร็จ ลองอีกครั้ง" else "Could not get location, try again"
+        }
+    }
+
+    LaunchedEffect(model.photoNumber, preferCurrentLocation) {
+        val missingCoords =
+            parseLatitude(model.latText) == null || parseLongitude(model.lngText) == null
+        if (!autoLocationTried && (missingCoords || preferCurrentLocation)) {
+            autoLocationTried = true
+            requestCurrentLocation()
+        }
+    }
 
     fun setTimestampNow() {
         val now = System.currentTimeMillis()
@@ -93,6 +221,19 @@ fun StampEditorScreen(
         )
     }
 
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme.copy(
+            surface = SoftPanel,
+            onSurface = InkColor,
+            surfaceVariant = Color(0xFFEDE6D9),
+            onSurfaceVariant = MutedInk,
+            background = PaperBackground,
+            onBackground = InkColor,
+            outline = LineSoft,
+            primary = InkColor,
+            onPrimary = Color.White
+        )
+    ) {
     Column(modifier = Modifier.fillMaxSize().background(PaperBackground)) {
         LazyColumn(
             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -151,6 +292,8 @@ fun StampEditorScreen(
                                 model = model,
                                 language = language,
                                 onModelChange = onModelChange,
+                                onUseCurrentLocation = { requestCurrentLocation() },
+                                locationBusy = locationBusy,
                                 modifier = Modifier.matchParentSize()
                             )
                         }
@@ -163,7 +306,10 @@ fun StampEditorScreen(
                         Button(
                             onClick = onTakePhoto,
                             enabled = !busy,
-                            colors = ButtonDefaults.buttonColors(containerColor = InkColor),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = InkColor,
+                                contentColor = Color.White
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
@@ -245,20 +391,22 @@ fun StampEditorScreen(
 
             item {
                 SectionCard(title = if (th) "วันที่และเวลา" else "Date and time") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedTextField(
                             value = model.dateText,
                             onValueChange = { onModelChange(StampFormat.withEditedDateText(model, it, language)) },
                             label = { Text(if (th) "วันที่" else "Date") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            colors = editorFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                         OutlinedTextField(
                             value = model.timeText,
                             onValueChange = { onModelChange(StampFormat.withEditedTimeText(model, it, language)) },
                             label = { Text(if (th) "เวลา" else "Time") },
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            colors = editorFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                     if (model.weekdayText.isNotBlank()) {
@@ -362,6 +510,7 @@ fun StampEditorScreen(
                             singleLine = true,
                             isError = parsedLat == null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            colors = editorFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -373,6 +522,7 @@ fun StampEditorScreen(
                             singleLine = true,
                             isError = parsedLng == null,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            colors = editorFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -391,6 +541,12 @@ fun StampEditorScreen(
                         fontSize = 11.sp,
                         lineHeight = 15.sp
                     )
+                    UseCurrentLocationButton(
+                        th = th,
+                        busy = locationBusy,
+                        message = locationMessage,
+                        onClick = { requestCurrentLocation() }
+                    )
                     Field(model.addressPlaceName, if (th) "ชื่อสถานที่ (ที่อยู่)" else "Place name") {
                         onModelChange(model.copy(addressPlaceName = it))
                     }
@@ -401,6 +557,7 @@ fun StampEditorScreen(
                             onValueChange = { onModelChange(model.copy(addressSubdistrict = it)) },
                             label = { Text(if (th) "ตำบล/แขวง" else "Subdistrict") },
                             singleLine = true,
+                            colors = editorFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -408,6 +565,7 @@ fun StampEditorScreen(
                             onValueChange = { onModelChange(model.copy(addressDistrict = it)) },
                             label = { Text(if (th) "อำเภอ/เขต" else "District") },
                             singleLine = true,
+                            colors = editorFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -417,6 +575,7 @@ fun StampEditorScreen(
                             onValueChange = { onModelChange(model.copy(addressProvince = it)) },
                             label = { Text(if (th) "จังหวัด" else "Province") },
                             singleLine = true,
+                            colors = editorFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                         OutlinedTextField(
@@ -424,6 +583,7 @@ fun StampEditorScreen(
                             onValueChange = { onModelChange(model.copy(addressPostal = it)) },
                             label = { Text(if (th) "รหัสไปรษณีย์" else "Postal code") },
                             singleLine = true,
+                            colors = editorFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -484,6 +644,12 @@ fun StampEditorScreen(
                             }
                         )
                     }
+                    UseCurrentLocationButton(
+                        th = th,
+                        busy = locationBusy,
+                        message = locationMessage,
+                        onClick = { requestCurrentLocation() }
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -653,7 +819,10 @@ fun StampEditorScreen(
                 onClick = onSave,
                 enabled = !busy && coordinatesValid,
                 shape = RoundedCornerShape(13.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = InkColor),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = InkColor,
+                    contentColor = Color.White
+                ),
                 modifier = Modifier.weight(1f).height(50.dp)
             ) {
                 Text(
@@ -664,6 +833,7 @@ fun StampEditorScreen(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -673,8 +843,70 @@ private fun Field(value: String, label: String, onValueChange: (String) -> Unit)
         onValueChange = onValueChange,
         label = { Text(label) },
         singleLine = true,
+        colors = editorFieldColors(),
         modifier = Modifier.fillMaxWidth()
     )
+}
+
+private fun hasLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+private fun applyCurrentLocation(model: StampModel, state: LocationState): StampModel {
+    val lat = state.latitude ?: return model
+    val lng = state.longitude ?: return model
+    val address = state.address
+    return model.copy(
+        lat = lat,
+        lng = lng,
+        latText = formatLatField(lat),
+        lngText = formatLngField(lng),
+        accuracyMeters = state.accuracyMeters ?: model.accuracyMeters,
+        altitudeMeters = state.altitudeMeters ?: model.altitudeMeters,
+        headingDegrees = state.headingDegrees ?: model.headingDegrees,
+        addressPlaceName = address.placeName.ifBlank { model.addressPlaceName },
+        addressStreet = address.street.ifBlank { model.addressStreet },
+        addressSubdistrict = address.subdistrict.ifBlank { model.addressSubdistrict },
+        addressDistrict = address.district.ifBlank { model.addressDistrict },
+        addressProvince = address.province.ifBlank { model.addressProvince },
+        addressPostal = address.postalCode.ifBlank { model.addressPostal },
+        addressCountry = address.country.ifBlank { model.addressCountry }
+    )
+}
+
+@Composable
+private fun UseCurrentLocationButton(
+    th: Boolean,
+    busy: Boolean,
+    message: String?,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = !busy,
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, InkColor)
+        ) {
+            Text(
+                text = if (busy) {
+                    if (th) "กำลังหาตำแหน่ง..." else "Locating..."
+                } else {
+                    if (th) "ใช้ตำแหน่งปัจจุบัน" else "Use current location"
+                },
+                color = InkColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (message != null) {
+            Text(text = message, color = MutedInk, fontSize = 11.sp, lineHeight = 15.sp)
+        }
+    }
 }
 
 @Composable
@@ -688,14 +920,20 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(text = title, color = InkColor, fontSize = 15.sp, fontWeight = FontWeight.Black)
+        Text(text = title, color = InkColor, fontSize = 16.sp, fontWeight = FontWeight.Black)
         content()
     }
 }
 
 @Composable
 private fun SettingLabel(text: String) {
-    Text(text = text, color = MutedInk, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+    Text(
+        text = text,
+        color = Color(0xFF4B463E),
+        fontSize = 12.sp,
+        lineHeight = 17.sp,
+        fontWeight = FontWeight.SemiBold
+    )
 }
 
 @Composable

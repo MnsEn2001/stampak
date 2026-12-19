@@ -117,6 +117,7 @@ object AppPreferences {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     private fun settingsToJson(settings: AppSettings): JSONObject = JSONObject()
+        .put("schema", 3)
         .put("language", settings.language.name)
         .put("darkTheme", settings.darkTheme)
         .put("datePattern", settings.datePattern.name)
@@ -125,8 +126,8 @@ object AppPreferences {
         .put("cameraQuality", settings.cameraQuality.name)
         .put("exportQuality", settings.exportQuality)
         .put("defaultTemplateId", settings.defaultTemplateId)
-        .put("mapLayer", settings.mapLayer.name)
-        .put("mapStyle", settings.mapStyle.name)
+        .put("mapLayer", settings.mapLayer?.name ?: "")
+        .put("mapStyle", settings.mapStyle?.name ?: "")
         .put("units", settings.units.name)
         .put("saveOriginal", settings.saveOriginal)
         .put("exportFormat", settings.exportFormat.name)
@@ -140,6 +141,7 @@ object AppPreferences {
 
     private fun settingsFromJson(json: JSONObject): AppSettings {
         val defaults = AppSettings()
+        val schema = json.optInt("schema", 1)
         return AppSettings(
             language = enumOrNull(json.optString("language"), AppLanguage.values(), defaults.language),
             darkTheme = json.optBoolean("darkTheme", defaults.darkTheme),
@@ -153,8 +155,16 @@ object AppPreferences {
             ),
             exportQuality = json.optInt("exportQuality", defaults.exportQuality).coerceIn(50, 100),
             defaultTemplateId = json.optString("defaultTemplateId", defaults.defaultTemplateId),
-            mapLayer = enumOrNull(json.optString("mapLayer"), MapLayer.values(), defaults.mapLayer),
-            mapStyle = enumOrNull(json.optString("mapStyle"), MapStyle.values(), defaults.mapStyle),
+            mapLayer = if (schema < 3) {
+                if (schema >= 2) {
+                    enumOrNullOrNull(json.optString("mapLayer"), MapLayer.values()) ?: MapLayer.SATELLITE
+                } else {
+                    MapLayer.SATELLITE
+                }
+            } else {
+                enumOrNullOrNull(json.optString("mapLayer"), MapLayer.values())
+            },
+            mapStyle = if (schema >= 2) enumOrNullOrNull(json.optString("mapStyle"), MapStyle.values()) else null,
             units = enumOrNull(json.optString("units"), UnitSystem.values(), defaults.units),
             saveOriginal = json.optBoolean("saveOriginal", defaults.saveOriginal),
             exportFormat = enumOrNull(
@@ -181,4 +191,7 @@ object AppPreferences {
 
     private fun <T : Enum<T>> enumOrNull(name: String, values: Array<T>, fallback: T): T =
         values.firstOrNull { it.name == name } ?: fallback
+
+    private fun <T : Enum<T>> enumOrNullOrNull(name: String, values: Array<T>): T? =
+        values.firstOrNull { it.name == name }
 }

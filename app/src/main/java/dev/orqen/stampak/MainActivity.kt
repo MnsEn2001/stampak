@@ -397,6 +397,7 @@ private fun RecordEditorScreen(
             statusMessage = status,
             busy = busy,
             language = settings.language,
+            preferCurrentLocation = record.originalMetadata.source == PhotoSource.IMPORTED,
             onModelChange = { model = it },
             onTakePhoto = {
                 status = "ภาพที่บันทึกแล้วจะไม่ถูกเขียนทับ ใช้การนำเข้าภาพใหม่หากต้องการเปลี่ยนภาพต้นฉบับ"

@@ -39,14 +39,15 @@ fun StampPreview(
     var rendered by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(model, source, language) {
         // หน่วงสั้น ๆ เพื่อรวมการเปลี่ยนแปลงที่ถี่เกินไปให้เรนเดอร์ครั้งเดียว
-        delay(150)
+        delay(120)
         currentCoroutineContext().ensureActive()
         val rawW = (source?.width ?: 1200).coerceAtLeast(1)
         val rawH = (source?.height ?: 1600).coerceAtLeast(1)
         val scale = minOf(1f, 720f / rawW, 960f / rawH)
         val targetW = (rawW * scale).toInt().coerceAtLeast(1)
         val targetH = (rawH * scale).toInt().coerceAtLeast(1)
-        val bitmap = withContext(Dispatchers.Default) {
+
+        suspend fun draw(networkMap: Boolean): ImageBitmap? = withContext(Dispatchers.Default) {
             runCatching {
                 StampBitmapRenderer.render(
                     context = context,
@@ -55,12 +56,30 @@ fun StampPreview(
                     width = targetW,
                     height = targetH,
                     language = language,
-                    cacheOnlyMap = source == null
+                    cacheOnlyMap = !networkMap
                 ).asImageBitmap()
             }.getOrNull()
         }
+
+        // รอบแรกใช้กระเบื้องในแคชก่อนเพื่อให้เห็นภาพทันที
+        rendered = draw(networkMap = false)
         currentCoroutineContext().ensureActive()
-        rendered = bitmap
+
+        if (model.mapVisible && model.hasCoordinates) {
+            val repository = MapTileRepository(context)
+            val zoom = model.zoom.coerceIn(3, 18)
+            val centerX = MapCoordinates.toTileX(model.lng, zoom)
+            val centerY = MapCoordinates.toTileY(model.lat, zoom)
+            var attempt = 0
+            while (attempt < 3) {
+                val bitmap = draw(networkMap = true)
+                currentCoroutineContext().ensureActive()
+                if (bitmap != null) rendered = bitmap
+                if (repository.cached(zoom, centerX, centerY, model.mapLayer) != null) break
+                attempt++
+                if (attempt < 3) delay(2000)
+            }
+        }
     }
     Box(modifier.then(if (transparentBackground) Modifier else Modifier.background(Color(0xFF111827)))) {
         rendered?.let { bitmap ->
