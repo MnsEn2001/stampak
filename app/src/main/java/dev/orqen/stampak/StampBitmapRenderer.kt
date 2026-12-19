@@ -104,6 +104,32 @@ object StampBitmapRenderer {
             }
             val radius = StampMetrics.PANEL_RADIUS * unit
             canvas.drawRoundRect(box, radius, radius, panel)
+            // เส้นขอบบางโทนสีแบรนด์ + แถบเน้นด้านบน ให้แผงข้อมูลดูตั้งใจและอ่านง่ายขึ้น
+            val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accent
+                style = Paint.Style.STROKE
+                strokeWidth = 2.5f * unit
+                alpha = 120
+            }
+            canvas.drawRoundRect(box, radius, radius, border)
+            val stripe = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = accent
+                alpha = 220
+            }
+            // แถบเน้นสีแบรนด์วางชิดขอบซ้ายในระยะขอบนอกเนื้อหา ไม่ทับตัวอักษร
+            val stripeInset = 4f * unit
+            val stripeHeight = (box.height() * 0.34f).coerceAtLeast(36f * unit)
+            canvas.drawRoundRect(
+                RectF(
+                    box.left + stripeInset,
+                    box.top + stripeInset * 2f,
+                    box.left + stripeInset + 3f * unit,
+                    box.top + stripeInset * 2f + stripeHeight
+                ),
+                1.5f * unit,
+                1.5f * unit,
+                stripe
+            )
         }
 
         val fitScale = layout.fitScale
@@ -395,11 +421,27 @@ object StampBitmapRenderer {
         }
         canvas.drawRect(rect, border)
         val attr = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.argb(230, 255, 255, 255)
+            color = Color.argb(245, 255, 255, 255)
             textSize = 13f * unit
         }
+        val attrText = MapTileRepository.attribution(model.mapLayer)
+        val attrWidth = attr.measureText(attrText)
+        val attrBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(150, 8, 14, 26)
+        }
+        canvas.drawRoundRect(
+            RectF(
+                rect.left + 3f * unit,
+                rect.bottom - 20f * unit,
+                (rect.left + attrWidth + 12f * unit).coerceAtMost(rect.right - 3f * unit),
+                rect.bottom - 3f * unit
+            ),
+            4f * unit,
+            4f * unit,
+            attrBg
+        )
         canvas.drawText(
-            MapTileRepository.attribution(model.mapLayer),
+            attrText,
             rect.left + 6f * unit,
             rect.bottom - 5f * unit,
             attr

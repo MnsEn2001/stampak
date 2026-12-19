@@ -33,7 +33,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,21 +75,21 @@ private val AppTab.icon: String
 private fun StampakTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
     val colors = if (darkTheme) {
         darkColorScheme(
-            primary = Color(0xFFFBBF24),
-            onPrimary = Color(0xFF1F2937),
-            background = Color(0xFF111827),
-            surface = Color(0xFF1F2937),
-            onSurface = Color(0xFFF9FAFB),
-            onBackground = Color(0xFFF9FAFB)
+            primary = Color(0xFFFF7A3D),
+            onPrimary = Color.White,
+            background = Color(0xFF141833),
+            surface = Color(0xFF1B1F3B),
+            onSurface = Color(0xFFFFF8F2),
+            onBackground = Color(0xFFFFF8F2)
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFF1F2937),
+            primary = Color(0xFF1B1F3B),
             onPrimary = Color.White,
-            background = Color(0xFFF4F0E8),
-            surface = Color(0xFFFFFBF4),
-            onSurface = Color(0xFF1F2937),
-            onBackground = Color(0xFF1F2937)
+            background = Color(0xFFFFF8F2),
+            surface = Color.White,
+            onSurface = Color(0xFF1B1F3B),
+            onBackground = Color(0xFF1B1F3B)
         )
     }
     MaterialTheme(colorScheme = colors, content = content)
@@ -178,7 +180,10 @@ private fun StampakApp() {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 8.dp
+            ) {
                 AppTab.values().forEach { item ->
                     NavigationBarItem(
                         selected = tab == item && editingRecord == null,
@@ -186,8 +191,20 @@ private fun StampakApp() {
                             editingRecord = null
                             tab = item
                         },
-                        icon = { Text(item.icon) },
-                        label = { Text(item.label) }
+                        icon = {
+                            Text(
+                                item.icon,
+                                fontSize = 19.sp,
+                                fontWeight = if (tab == item) FontWeight.Bold else FontWeight.Medium
+                            )
+                        },
+                        label = {
+                            Text(
+                                item.label,
+                                fontSize = 11.sp,
+                                fontWeight = if (tab == item) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
                     )
                 }
             }

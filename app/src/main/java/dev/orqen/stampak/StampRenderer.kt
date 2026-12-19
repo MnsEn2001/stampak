@@ -33,17 +33,19 @@ fun StampPreview(
     modifier: Modifier = Modifier,
     source: ImageBitmap? = null,
     language: AppLanguage = AppLanguage.TH,
-    transparentBackground: Boolean = false
+    transparentBackground: Boolean = false,
+    previewQuality: Float = 1f
 ) {
     val context = LocalContext.current
     var rendered by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(model, source, language) {
+    val quality = previewQuality.coerceIn(0.35f, 1f)
+    LaunchedEffect(model, source, language, quality) {
         // หน่วงสั้น ๆ เพื่อรวมการเปลี่ยนแปลงที่ถี่เกินไปให้เรนเดอร์ครั้งเดียว
         delay(120)
         currentCoroutineContext().ensureActive()
         val rawW = (source?.width ?: 1200).coerceAtLeast(1)
         val rawH = (source?.height ?: 1600).coerceAtLeast(1)
-        val scale = minOf(1f, 720f / rawW, 960f / rawH)
+        val scale = minOf(1f, 720f * quality / rawW, 960f * quality / rawH)
         val targetW = (rawW * scale).toInt().coerceAtLeast(1)
         val targetH = (rawH * scale).toInt().coerceAtLeast(1)
 
@@ -70,18 +72,21 @@ fun StampPreview(
             val zoom = model.zoom.coerceIn(3, 18)
             val centerX = MapCoordinates.toTileX(model.lng, zoom)
             val centerY = MapCoordinates.toTileY(model.lat, zoom)
-            var attempt = 0
-            while (attempt < 3) {
-                val bitmap = draw(networkMap = true)
-                currentCoroutineContext().ensureActive()
-                if (bitmap != null) rendered = bitmap
-                if (repository.cached(zoom, centerX, centerY, model.mapLayer) != null) break
-                attempt++
-                if (attempt < 3) delay(2000)
+            // ถ้ากระเบื้องกลางภาพอยู่ในแคชแล้ว รอบแรกวาดครบแล้ว ไม่ต้องเรนเดอร์ซ้ำให้เปลืองแรง
+            if (repository.cached(zoom, centerX, centerY, model.mapLayer) == null) {
+                var attempt = 0
+                while (attempt < 3) {
+                    val bitmap = draw(networkMap = true)
+                    currentCoroutineContext().ensureActive()
+                    if (bitmap != null) rendered = bitmap
+                    if (repository.cached(zoom, centerX, centerY, model.mapLayer) != null) break
+                    attempt++
+                    if (attempt < 3) delay(2000)
+                }
             }
         }
     }
-    Box(modifier.then(if (transparentBackground) Modifier else Modifier.background(Color(0xFF111827)))) {
+    Box(modifier.then(if (transparentBackground) Modifier else Modifier.background(Color(0xFF1B1F3B)))) {
         rendered?.let { bitmap ->
             Image(
                 bitmap = bitmap,

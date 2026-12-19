@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +61,7 @@ fun TemplatesScreen(
             ) {
                 Text(
                     text = if (isThai) "บันทึกสไตล์ปัจจุบันเป็นเทมเพลตของฉัน" else "Save current style as my template",
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onPrimary,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -87,7 +88,8 @@ fun TemplatesScreen(
                 StampPreview(
                     model = previewModel.withTemplateVisuals(template.visuals),
                     modifier = Modifier.fillMaxWidth().aspectRatio(0.75f),
-                    language = settings.language
+                    language = settings.language,
+                    previewQuality = 0.55f
                 )
                 if (!template.builtIn) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

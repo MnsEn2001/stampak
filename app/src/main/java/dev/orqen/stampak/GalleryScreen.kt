@@ -176,11 +176,24 @@ fun GalleryScreen(
     }
 }
 
+private object ThumbCache {
+    private val cache = object : android.util.LruCache<String, ImageBitmap>(24) {}
+    fun get(key: String): ImageBitmap? = cache.get(key)
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache.put(key, bitmap)
+    }
+}
+
 @Composable
 private fun rememberThumb(record: PhotoRecord, maxDimension: Int): ImageBitmap? {
-    val bitmap by produceState<ImageBitmap?>(null, record.photoId, record.updatedAtMillis, maxDimension) {
-        value = withContext(Dispatchers.IO) {
-            PhotoRepository.loadOriginalBitmap(record, maxDimension)?.asImageBitmap()
+    val key = "${record.photoId}:${record.updatedAtMillis}:$maxDimension"
+    val bitmap by produceState<ImageBitmap?>(ThumbCache.get(key), key) {
+        if (value == null) {
+            val loaded = withContext(Dispatchers.IO) {
+                PhotoRepository.loadOriginalBitmap(record, maxDimension)?.asImageBitmap()
+            }
+            if (loaded != null) ThumbCache.put(key, loaded)
+            value = loaded
         }
     }
     return bitmap
