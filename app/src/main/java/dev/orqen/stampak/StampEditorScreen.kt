@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -68,28 +69,11 @@ private val MutedInk = Color(0xFF6B655B)
 private val PaperBackground = Color(0xFFF4F0E8)
 private val SoftPanel = Color(0xFFFFFBF4)
 private val LineSoft = Color(0xFFE2DACB)
-private val FieldContainer = Color(0xFFFFFDF8)
-private val FieldBorder = Color(0xFF9A9082)
 private val ErrorInk = Color(0xFFB0493A)
 
-/** สีช่องกรอกที่การันตีความต่างจากพื้นหลังกระดาษ ไม่ขึ้นกับธีมมืด/สว่างของระบบ */
+/** ใช้สีช่องกรอกจากธีมหน้านี้ ซึ่งกำหนดตัวหนังสือเข้มบนพื้นสว่างไว้แล้ว */
 @Composable
-private fun editorFieldColors(): TextFieldColors = TextFieldDefaults.outlinedTextFieldColors(
-    focusedTextColor = InkColor,
-    unfocusedTextColor = InkColor,
-    disabledTextColor = MutedInk,
-    errorTextColor = InkColor,
-    focusedContainerColor = FieldContainer,
-    unfocusedContainerColor = FieldContainer,
-    disabledContainerColor = Color(0xFFF0EBE0),
-    cursorColor = InkColor,
-    focusedBorderColor = InkColor,
-    unfocusedBorderColor = FieldBorder,
-    errorBorderColor = ErrorInk,
-    focusedLabelColor = InkColor,
-    unfocusedLabelColor = MutedInk,
-    errorLabelColor = ErrorInk
-)
+private fun editorFieldColors(): TextFieldColors = TextFieldDefaults.outlinedTextFieldColors()
 
 /**
  * หน้าจอแก้ไขแสตมป์: แก้ไขได้ทั้งข้อความ วันที่ เวลา พิกัด ที่อยู่ แผนที่ และรูปแบบ
@@ -222,7 +206,7 @@ fun StampEditorScreen(
     }
 
     MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme.copy(
+        colorScheme = lightColorScheme(
             surface = SoftPanel,
             onSurface = InkColor,
             surfaceVariant = Color(0xFFEDE6D9),
@@ -231,7 +215,9 @@ fun StampEditorScreen(
             onBackground = InkColor,
             outline = LineSoft,
             primary = InkColor,
-            onPrimary = Color.White
+            onPrimary = Color.White,
+            error = ErrorInk,
+            onError = Color.White
         )
     ) {
     Column(modifier = Modifier.fillMaxSize().background(PaperBackground)) {
