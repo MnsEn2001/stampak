@@ -158,27 +158,42 @@ class MapTileRepository(context: Context) {
     }
 
     private fun downloadStreet(z: Int, x: Int, y: Int): Bitmap? {
-        val bytes = downloadBytes("https://tile.openstreetmap.org/$z/$x/$y.png") ?: return null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        // ลองเซิร์ฟเวอร์หลักก่อน แล้วค่อยใช้แผนที่ถนนของ Esri เมื่อเครือข่ายบางแห่งโหลด OSM ไม่ได้
+        val osm = "https://tile.openstreetmap.org/$z/$x/$y.png"
+        val esri = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/$z/$y/$x"
+        val urls = if (preferFallbackStreet) listOf(esri, osm) else listOf(osm, esri)
+        for ((index, url) in urls.withIndex()) {
+            val bytes = downloadBytes(url)
+            if (bytes != null) {
+                val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                if (bitmap != null) return bitmap
+            }
+            if (!preferFallbackStreet && index == 0) preferFallbackStreet = true
+        }
+        return null
     }
 
     private fun downloadSatellite(z: Int, x: Int, y: Int): Bitmap? {
         val bytes = downloadBytes(
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
         ) ?: return null
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        return runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
     }
 
     private fun downloadHybrid(z: Int, x: Int, y: Int): Bitmap? {
         val baseBytes = downloadBytes(
             "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z/$y/$x"
         ) ?: return null
-        val base = BitmapFactory.decodeByteArray(baseBytes, 0, baseBytes.size) ?: return null
+        val base = runCatching {
+            BitmapFactory.decodeByteArray(baseBytes, 0, baseBytes.size)
+        }.getOrNull() ?: return null
         val labelBytes = downloadBytes(
             "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/$z/$y/$x"
         )
         if (labelBytes == null) return base
-        val labels = BitmapFactory.decodeByteArray(labelBytes, 0, labelBytes.size) ?: return base
+        val labels = runCatching {
+            BitmapFactory.decodeByteArray(labelBytes, 0, labelBytes.size)
+        }.getOrNull() ?: return base
         return try {
             val combined = Bitmap.createBitmap(base.width, base.height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(combined)
@@ -201,8 +216,8 @@ class MapTileRepository(context: Context) {
     private fun downloadBytes(urlText: String): ByteArray? {
         val url = URL(urlText)
         val connection = (url.openConnection() as HttpURLConnection).apply {
-            connectTimeout = 6_000
-            readTimeout = 8_000
+            connectTimeout = 3_000
+            readTimeout = 5_000
             setRequestProperty("User-Agent", "Stampak/1.0 (Android stamp camera)")
             setRequestProperty("Accept", "image/png,image/jpeg,image/*")
         }
@@ -215,9 +230,12 @@ class MapTileRepository(context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var preferFallbackStreet = false
+
         private val memory = LruCache<String, ImageBitmap>(128)
         private val pending = HashSet<String>()
-        private val executor = Executors.newFixedThreadPool(4)
+        private val executor = Executors.newFixedThreadPool(8)
         private val mainHandler = Handler(Looper.getMainLooper())
 
         private fun key(layer: MapLayer, z: Int, x: Int, y: Int): String =
@@ -227,13 +245,13 @@ class MapTileRepository(context: Context) {
             "${layer.name}/$z/$x/$y"
 
         fun attribution(layer: MapLayer): String = when (layer) {
-            MapLayer.STREET -> "© OpenStreetMap contributors"
+            MapLayer.STREET -> "© OpenStreetMap contributors • Esri"
             MapLayer.SATELLITE -> "Imagery © Esri, Maxar, Earthstar Geographics"
             MapLayer.HYBRID -> "Imagery © Esri | Labels © Esri"
         }
 
         fun providerName(layer: MapLayer): String = when (layer) {
-            MapLayer.STREET -> "OpenStreetMap"
+            MapLayer.STREET -> "OpenStreetMap / Esri"
             MapLayer.SATELLITE -> "Esri World Imagery"
             MapLayer.HYBRID -> "Esri World Imagery + Labels"
         }

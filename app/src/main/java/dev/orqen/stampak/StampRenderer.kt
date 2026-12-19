@@ -55,7 +55,7 @@ fun StampPreview(
                     width = targetW,
                     height = targetH,
                     language = language,
-                    cacheOnlyMap = true
+                    cacheOnlyMap = source == null
                 ).asImageBitmap()
             }.getOrNull()
         }

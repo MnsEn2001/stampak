@@ -113,50 +113,86 @@ object StampBitmapRenderer {
             canvas.drawRoundRect(box, 22f * unit, 22f * unit, panel)
         }
 
-        var y = dockTop + 58f * unit
-        val left = dockLeft + 22f * unit
-        val maxTextWidth = (box.width() - 44f * unit).coerceAtLeast(120f * unit)
+        val requestedScale = model.fontScale.coerceIn(0.6f, 1.8f)
+        val hasHeader = model.showTime && model.timeText.isNotBlank()
+        val titleCount = if (model.showTitle && model.title.isNotBlank()) 1 else 0
+        val visibleLineCount = listOf(
+            model.showTitle && model.title.isNotBlank(),
+            model.showPlace && model.place.isNotBlank(),
+            model.showCaption && model.caption.isNotBlank(),
+            model.showCompany && model.company.isNotBlank(),
+            model.showEmployee && model.employee.isNotBlank(),
+            model.showJobDetail && model.jobDetail.isNotBlank(),
+            model.showNote && model.note.isNotBlank(),
+            model.showCoordinates && model.hasCoordinates,
+            model.showAltitude && model.altitudeMeters != null,
+            model.showAccuracy && model.accuracyMeters != null
+        ).count { it } +
+            (if (model.showAddress) StampFormat.addressLines(model).size else 0)
+        val lineSpaceAtOne = titleCount * 34f * unit + (visibleLineCount - titleCount).coerceAtLeast(0) * 29f * unit
+        val headerAdvance = if (hasHeader) 108f else 32f
+        val fitScale = minOf(
+            requestedScale,
+            box.height() / ((headerAdvance + 18f) * unit + lineSpaceAtOne).coerceAtLeast(1f)
+        ).coerceAtLeast(0.26f)
+        val headerBaselineY = dockTop + (if (hasHeader) 68f * unit * fitScale else 0f)
+        var y = dockTop + headerAdvance * unit * fitScale
+        val left = dockLeft + 22f * unit * fitScale
+        val maxTextWidth = (box.width() - 44f * unit * fitScale).coerceAtLeast(120f * unit * fitScale)
 
-        if (model.showTime && model.timeText.isNotBlank()) {
+        if (hasHeader) {
+            val hasRightHeader = (model.showDate && model.dateText.isNotBlank()) || model.weekdayText.isNotBlank()
             val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
-                textSize = 82f * unit * model.fontScale.coerceIn(0.6f, 1.6f)
+                textSize = 72f * unit * fitScale
                 typeface = Typeface.create(typefaceFor(model.font), Typeface.BOLD)
                 alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
             }
-            val time = fitText(model.timeText, timePaint, maxTextWidth)
-            canvas.drawText(time, left, y, timePaint)
+            val timeCap = maxTextWidth * if (hasRightHeader) 0.56f else 1f
+            timePaint.textSize = fittedTextSize(model.timeText, timePaint, timeCap, 0.62f)
+            val time = fitText(model.timeText, timePaint, timeCap)
+            canvas.drawText(time, left, headerBaselineY, timePaint)
             val timeWidth = timePaint.measureText(time)
-            val dividerX = left + timeWidth + 18f * unit
+            val dividerX = left + timeWidth + 18f * unit * fitScale
             val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accent
-                strokeWidth = 5f * unit
+                strokeWidth = 5f * unit * fitScale
                 style = Paint.Style.STROKE
             }
-            canvas.drawLine(dividerX, y - 68f * unit, dividerX, y + 10f * unit, dividerPaint)
-            var dy = y - 38f * unit
-            val datePaint = textPaintFor(textPaint, 34f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.BOLD, model.opacity)
+            canvas.drawLine(
+                dividerX,
+                headerBaselineY - timePaint.textSize * 0.84f,
+                dividerX,
+                headerBaselineY + timePaint.textSize * 0.12f,
+                dividerPaint
+            )
+            val rightX = dividerX + 22f * unit * fitScale
+            val rightWidth = (left + maxTextWidth - rightX).coerceAtLeast(60f * unit * fitScale)
+            var dy = headerBaselineY - timePaint.textSize * 0.46f
+            val datePaint = textPaintFor(textPaint, 30f * unit * fitScale, Typeface.BOLD, model.opacity)
             if (model.showDate && model.dateText.isNotBlank()) {
-                val date = fitText(model.dateText, datePaint, (left + maxTextWidth - dividerX - 22f * unit).coerceAtLeast(80f * unit))
-                canvas.drawText(date, dividerX + 22f * unit, dy, datePaint)
+                datePaint.textSize = fittedTextSize(model.dateText, datePaint, rightWidth, 0.42f)
+                canvas.drawText(fitText(model.dateText, datePaint, rightWidth), rightX, dy, datePaint)
             }
             if (model.weekdayText.isNotBlank()) {
-                dy += 34f * unit
-                val weekdayPaint = textPaintFor(textPaint, 26f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.NORMAL, model.opacity)
-                canvas.drawText(fitText(model.weekdayText, weekdayPaint, maxTextWidth), dividerX + 22f * unit, dy, weekdayPaint)
+                if (model.showDate && model.dateText.isNotBlank()) {
+                    dy += datePaint.textSize * 1.08f
+                }
+                val weekdayPaint = textPaintFor(textPaint, 23f * unit * fitScale, Typeface.NORMAL, model.opacity)
+                weekdayPaint.textSize = fittedTextSize(model.weekdayText, weekdayPaint, rightWidth, 0.42f)
+                canvas.drawText(fitText(model.weekdayText, weekdayPaint, rightWidth), rightX, dy, weekdayPaint)
             }
-            y += 44f * unit
         }
 
-        val linePaint = textPaintFor(textPaint, 27f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.NORMAL, model.opacity)
-        val boldPaint = textPaintFor(textPaint, 30f * unit * model.fontScale.coerceIn(0.7f, 1.4f), Typeface.BOLD, model.opacity)
+        val linePaint = textPaintFor(textPaint, 24f * unit * fitScale, Typeface.NORMAL, model.opacity)
+        val boldPaint = textPaintFor(textPaint, 27f * unit * fitScale, Typeface.BOLD, model.opacity)
 
         fun line(text: String, bold: Boolean = false, color: Int? = null) {
-            if (text.isBlank() || y > box.bottom - 18f * unit) return
+            if (text.isBlank() || y > box.bottom - 10f * unit * fitScale) return
             val paint = if (bold) boldPaint else linePaint
-            if (color != null) paint.color = color else paint.color = textColor
-            canvas.drawText(fitText(text, paint, maxTextWidth), left, y, paint)
-            y += if (bold) 38f * unit else 33f * unit
+            paint.color = color ?: textColor
+            drawFittedText(canvas, text, paint, maxTextWidth, left, y - paint.ascent())
+            y += if (bold) 34f * unit * fitScale else 29f * unit * fitScale
         }
 
         if (model.showTitle) line(model.title, bold = true, color = accent)
@@ -244,34 +280,35 @@ object StampBitmapRenderer {
             canvas.save()
             canvas.clipRect(rect)
             val repository = MapTileRepository(context)
+            val visibleTiles = ArrayList<Pair<Int, Int>>()
             for (tx in minTileX..maxTileX) {
                 for (ty in minTileY..maxTileY) {
-                    if (ty < 0 || ty >= tiles) continue
-                    val wrappedX = ((tx % tiles) + tiles) % tiles
-                    val tile = if (cacheOnlyMap) {
-                        repository.loadFromCache(zoom, wrappedX, ty, model.mapLayer)
-                    } else {
-                        repository.loadBlocking(zoom, wrappedX, ty, model.mapLayer, 2500)
-                    }
-                    val bmp: Bitmap = tile?.asAndroidBitmap() ?: continue
-                    loadedAny = true
-                    val dst = RectF(
-                        rect.left + (tx * 256.0 - viewLeft).toFloat(),
-                        rect.top + (ty * 256.0 - viewTop).toFloat(),
-                        rect.left + ((tx + 1) * 256.0 - viewLeft).toFloat(),
-                        rect.top + ((ty + 1) * 256.0 - viewTop).toFloat()
-                    )
-                    canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
-                    if (model.mapLayer == MapLayer.HYBRID) {
-                        // ชื่อสถานที่ซ้อนทับจากชั้นถนนของผู้ให้บริการเดียวกัน
-                        val labels = if (cacheOnlyMap) {
-                            repository.loadFromCache(zoom, wrappedX, ty, MapLayer.STREET)
-                        } else {
-                            repository.loadBlocking(zoom, wrappedX, ty, MapLayer.STREET, 1500)
-                        }
-                        labels?.let { canvas.drawBitmap(it.asAndroidBitmap(), null, dst, null) }
-                    }
+                    if (ty in 0 until tiles) visibleTiles.add(tx to ty)
                 }
+            }
+            if (!cacheOnlyMap && visibleTiles.isNotEmpty()) {
+                val coords = visibleTiles.map { (tx, ty) ->
+                    TileCoord(
+                        layer = model.mapLayer,
+                        z = zoom,
+                        x = ((tx % tiles) + tiles) % tiles,
+                        y = ty
+                    )
+                }
+                repository.preloadBlocking(coords, 12_000)
+            }
+            for ((tx, ty) in visibleTiles) {
+                val wrappedX = ((tx % tiles) + tiles) % tiles
+                val tile = repository.loadFromCache(zoom, wrappedX, ty, model.mapLayer)
+                val bmp: Bitmap = tile?.asAndroidBitmap() ?: continue
+                loadedAny = true
+                val dst = RectF(
+                    rect.left + (tx * 256.0 - viewLeft).toFloat(),
+                    rect.top + (ty * 256.0 - viewTop).toFloat(),
+                    rect.left + ((tx + 1) * 256.0 - viewLeft).toFloat(),
+                    rect.top + ((ty + 1) * 256.0 - viewTop).toFloat()
+                )
+                canvas.drawBitmap(bmp, null, dst, Paint(Paint.FILTER_BITMAP_FLAG))
             }
             val cx = rect.centerX()
             val cy = rect.centerY()
@@ -351,6 +388,31 @@ object StampBitmapRenderer {
             typeface = Typeface.create(base.typeface, style)
             alpha = (opacity.coerceIn(0.2f, 1f) * 255).toInt()
         }
+
+    private fun fittedTextSize(text: String, paint: Paint, maxWidth: Float, minScale: Float): Float {
+        val baseSize = paint.textSize
+        if (text.isBlank() || maxWidth <= 0f) return baseSize
+        val width = paint.measureText(text)
+        if (width <= maxWidth || width <= 0f) return baseSize
+        val scaled = baseSize * maxWidth / width
+        return maxOf(baseSize * minScale, scaled).coerceAtMost(baseSize)
+    }
+
+    private fun drawFittedText(
+        canvas: Canvas,
+        text: String,
+        paint: Paint,
+        maxWidth: Float,
+        x: Float,
+        baseline: Float,
+        minScale: Float = 0.72f
+    ) {
+        if (text.isBlank()) return
+        val originalSize = paint.textSize
+        paint.textSize = fittedTextSize(text, paint, maxWidth, minScale)
+        canvas.drawText(fitText(text, paint, maxWidth), x, baseline, paint)
+        paint.textSize = originalSize
+    }
 
     private fun fitText(text: String, paint: Paint, maxWidth: Float): String {
         if (paint.measureText(text) <= maxWidth) return text

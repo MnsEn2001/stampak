@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.floor
@@ -92,6 +93,12 @@ fun StampMap(
     }
     LaunchedEffect(zoom) {
         zoomLevel = zoom.coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM)
+    }
+    LaunchedEffect(layer, zoomLevel) {
+        while (true) {
+            delay(4_000)
+            if (failedTiles.isNotEmpty()) failedTiles.clear()
+        }
     }
 
     val accent = Color(accentArgb)
