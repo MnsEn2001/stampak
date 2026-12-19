@@ -64,12 +64,12 @@ import kotlinx.coroutines.delay
 import java.util.TimeZone
 import kotlin.math.roundToInt
 
-private val InkColor = Color(0xFF1F2937)
-private val MutedInk = Color(0xFF6B655B)
-private val PaperBackground = Color(0xFFF4F0E8)
-private val SoftPanel = Color(0xFFFFFBF4)
-private val LineSoft = Color(0xFFE2DACB)
-private val ErrorInk = Color(0xFFB0493A)
+private val InkColor = Color(0xFF151A33)
+private val MutedInk = Color(0xFF62677E)
+private val PaperBackground = Color(0xFFFBF7F2)
+private val SoftPanel = Color.White
+private val LineSoft = Color(0xFFE9E2DA)
+private val ErrorInk = Color(0xFFB3261E)
 
 /** ใช้สีช่องกรอกจากธีมหน้านี้ ซึ่งกำหนดตัวหนังสือเข้มบนพื้นสว่างไว้แล้ว */
 @Composable
@@ -209,7 +209,7 @@ fun StampEditorScreen(
         colorScheme = lightColorScheme(
             surface = SoftPanel,
             onSurface = InkColor,
-            surfaceVariant = Color(0xFFEDE6D9),
+            surfaceVariant = Color(0xFFF2ECE5),
             onSurfaceVariant = MutedInk,
             background = PaperBackground,
             onBackground = InkColor,

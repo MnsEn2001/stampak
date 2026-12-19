@@ -1,7 +1,9 @@
 package dev.orqen.stampak
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,13 +16,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +44,14 @@ fun TemplatesScreen(
     val previewModel = remember(sampleModel, settings.language) {
         StampFormat.refreshTimestamp(sampleModel, settings.language)
     }
-    LazyColumn(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 4.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item {
             val isThai = settings.language == AppLanguage.TH
             Button(
@@ -57,11 +70,13 @@ fun TemplatesScreen(
                     onTemplatesChanged()
                     onSettingsChanged(settings.copy(defaultTemplateId = saved.id))
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp)
             ) {
                 Text(
                     text = if (isThai) "บันทึกสไตล์ปัจจุบันเป็นเทมเพลตของฉัน" else "Save current style as my template",
                     color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold
                 )
             }
@@ -69,25 +84,56 @@ fun TemplatesScreen(
         items(templates, key = { it.id }) { template ->
             val isDefault = template.id == settings.defaultTemplateId
             Column(
-                Modifier.fillMaxWidth().background(Color(0xFF1F2937), RoundedCornerShape(14.dp)).padding(10.dp)
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(MaterialTheme.colorScheme.surface)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .padding(12.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(template.name(settings.language), color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(if (template.builtIn) "เทมเพลตมาตรฐาน" else "เทมเพลตของฉัน", color = Color(0xFF9CA3AF))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = template.name(settings.language),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = if (template.builtIn) "เทมเพลตมาตรฐาน" else "เทมเพลตของฉัน",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
+                        )
                     }
                     if (isDefault) {
-                        Text("ค่าเริ่มต้น", color = Color(0xFF86EFAC), fontWeight = FontWeight.Bold)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.secondaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "ค่าเริ่มต้น",
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     } else {
-                        Button(onClick = { onSettingsChanged(settings.copy(defaultTemplateId = template.id)) }) {
-                            Text("ตั้งเป็นค่าเริ่มต้น")
+                        OutlinedButton(
+                            onClick = { onSettingsChanged(settings.copy(defaultTemplateId = template.id)) },
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Text("ตั้งเป็นค่าเริ่มต้น", style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 StampPreview(
                     model = previewModel.withTemplateVisuals(template.visuals),
-                    modifier = Modifier.fillMaxWidth().aspectRatio(0.75f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.75f)
+                        .clip(RoundedCornerShape(14.dp)),
                     language = settings.language,
                     previewQuality = 0.55f
                 )
@@ -99,7 +145,13 @@ fun TemplatesScreen(
                                 onSettingsChanged(settings.copy(defaultTemplateId = TemplateCatalog.builtIns.first().id))
                             }
                             onTemplatesChanged()
-                        }) { Text("ลบเทมเพลต", color = Color(0xFFFCA5A5)) }
+                        }) {
+                            Text(
+                                text = "ลบเทมเพลต",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
                     }
                 }
             }

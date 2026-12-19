@@ -1,20 +1,30 @@
 package dev.orqen.stampak
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -39,14 +49,26 @@ fun SettingsScreen(
     fun nextResolution() = ExportResolution.values()[(settings.exportResolution.ordinal + 1) % ExportResolution.values().size]
     fun nextTemplate() = templates[(templates.indexOfFirst { it.id == settings.defaultTemplateId } + 1).coerceAtLeast(0) % templates.size]
 
-    LazyColumn(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
         item {
+            SettingsGroup(title = if (th) "ทั่วไป" else "General") {
             OptionRow(if (th) "ภาษา" else "Language", if (th) "ไทย" else "English") {
                 onSettingsChanged(settings.copy(language = if (settings.language == AppLanguage.TH) AppLanguage.EN else AppLanguage.TH))
             }
             ToggleRow(if (th) "ธีมมืด" else "Dark theme", settings.darkTheme) {
                 onSettingsChanged(settings.copy(darkTheme = it))
             }
+            }
+        }
+        item {
+            SettingsGroup(title = if (th) "วันที่และเวลา" else "Date & time") {
             OptionRow(if (th) "รูปแบบวันที่" else "Date format", settings.datePattern.labelTh.let { if (th) it else settings.datePattern.labelEn }) {
                 onSettingsChanged(settings.copy(datePattern = nextDate()))
             }
@@ -56,18 +78,54 @@ fun SettingsScreen(
             OptionRow(if (th) "ปี พ.ศ. / ค.ศ." else "Year era", if (settings.yearEra == YearEra.BE) "พ.ศ." else "ค.ศ.") {
                 onSettingsChanged(settings.copy(yearEra = if (settings.yearEra == YearEra.BE) YearEra.CE else YearEra.BE))
             }
+            }
+        }
+        item {
+            SettingsGroup(title = if (th) "กล้อง" else "Camera") {
             OptionRow(if (th) "คุณภาพกล้อง" else "Camera quality", if (th) settings.cameraQuality.labelTh else settings.cameraQuality.labelEn) {
                 onSettingsChanged(settings.copy(cameraQuality = nextCamera()))
             }
-            Text(if (th) "คุณภาพการบีบอัด: ${settings.exportQuality}" else "Export quality: ${settings.exportQuality}")
-            Slider(
-                value = settings.exportQuality.toFloat(),
-                onValueChange = { onSettingsChanged(settings.copy(exportQuality = it.toInt())) },
-                valueRange = 50f..100f
-            )
+            }
+        }
+        item {
+            SettingsGroup(title = if (th) "คุณภาพและเทมเพลต" else "Quality & template") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (th) "คุณภาพการบีบอัด" else "Export quality",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.titleSmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(MaterialTheme.colorScheme.primaryContainer)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${settings.exportQuality}%",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Slider(
+                        value = settings.exportQuality.toFloat(),
+                        onValueChange = { onSettingsChanged(settings.copy(exportQuality = it.toInt())) },
+                        valueRange = 50f..100f
+                    )
+                }
+            }
             OptionRow(if (th) "เทมเพลตเริ่มต้น" else "Default template", nextTemplateIf(settings, templates).name(settings.language)) {
                 onSettingsChanged(settings.copy(defaultTemplateId = nextTemplate().id))
             }
+            }
+        }
+        item {
+            SettingsGroup(title = if (th) "แผนที่และหน่วยวัด" else "Map & units") {
             OptionRow(
                 if (th) "ประเภทแผนที่" else "Map layer",
                 settings.mapLayer?.let { if (th) it.labelTh else it.labelEn }
@@ -85,6 +143,10 @@ fun SettingsScreen(
             OptionRow(if (th) "หน่วยวัด" else "Units", if (th) settings.units.labelTh else settings.units.labelEn) {
                 onSettingsChanged(settings.copy(units = if (settings.units == UnitSystem.METRIC) UnitSystem.IMPERIAL else UnitSystem.METRIC))
             }
+            }
+        }
+        item {
+            SettingsGroup(title = if (th) "การบันทึกและส่งออก" else "Capture & export") {
             ToggleRow(if (th) "เก็บภาพต้นฉบับ" else "Keep original image", settings.saveOriginal) {
                 onSettingsChanged(settings.copy(saveOriginal = it))
             }
@@ -97,6 +159,10 @@ fun SettingsScreen(
             OptionRow(if (th) "ความละเอียดส่งออก" else "Export resolution", if (th) settings.exportResolution.labelTh else settings.exportResolution.labelEn) {
                 onSettingsChanged(settings.copy(exportResolution = nextResolution()))
             }
+            }
+        }
+        item {
+            SettingsGroup(title = if (th) "รายละเอียดบนตราประทับ" else "Stamp details") {
             ToggleRow(if (th) "แสดงพิกัด GPS" else "Show GPS", settings.showGps) {
                 onSettingsChanged(settings.copy(showGps = it))
             }
@@ -112,8 +178,18 @@ fun SettingsScreen(
             ToggleRow(if (th) "แสดงหมายเลขภาพ" else "Show photo number", settings.showPhotoNumber) {
                 onSettingsChanged(settings.copy(showPhotoNumber = it))
             }
-            Button(onClick = { onSettingsChanged(AppSettings(language = settings.language)) }) {
-                Text(if (th) "คืนค่าเริ่มต้นการตั้งค่า" else "Reset settings")
+            }
+        }
+        item {
+            OutlinedButton(
+                onClick = { onSettingsChanged(AppSettings(language = settings.language)) },
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Text(
+                    text = if (th) "คืนค่าเริ่มต้นการตั้งค่า" else "Reset settings",
+                    style = MaterialTheme.typography.labelLarge
+                )
             }
         }
     }
@@ -123,20 +199,82 @@ private fun nextTemplateIf(settings: AppSettings, templates: List<StampTemplate>
     templates.firstOrNull { it.id == settings.defaultTemplateId } ?: TemplateCatalog.builtIns.first()
 
 @Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            color = MaterialTheme.colorScheme.secondary,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
 private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label)
-            Text(value, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text(
+                text = value,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
-        TextButton(onClick = onClick) { Text("เปลี่ยน") }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 10.dp, vertical = 5.dp)
+        ) {
+            Text(
+                text = "เปลี่ยน",
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 }
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f))
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onChange(!checked) }
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

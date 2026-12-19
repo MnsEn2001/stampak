@@ -4,10 +4,12 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,14 +17,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -43,6 +52,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,35 +95,103 @@ fun GalleryScreen(
         }.sortedByDescending { if (newestEdited) it.updatedAtMillis else it.createdAtMillis }
     }
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                label = { Text("ค้นหาสถานที่ วันที่ หรือข้อความ") },
+                placeholder = {
+                    Text(
+                        text = "ค้นหาสถานที่ วันที่ หรือข้อความ",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.padding(4.dp))
-            Button(onClick = { gridMode = !gridMode }) { Text(if (gridMode) "รายการ" else "ตาราง") }
+            OutlinedButton(
+                onClick = { gridMode = !gridMode },
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = if (gridMode) "รายการ" else "ตาราง",
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(vertical = 6.dp)) {
-            TextButton(onClick = { newestEdited = false }) { Text(if (!newestEdited) "● ตามเวลาถ่าย" else "ตามเวลาถ่าย") }
-            TextButton(onClick = { newestEdited = true }) { Text(if (newestEdited) "● ตามเวลาแก้ไข" else "ตามเวลาแก้ไข") }
-            TextButton(onClick = onImport) { Text("นำเข้าภาพ") }
+        Row(
+            modifier = Modifier.padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            GalleryFilterPill(text = "ตามเวลาถ่าย", selected = !newestEdited) { newestEdited = false }
+            GalleryFilterPill(text = "ตามเวลาแก้ไข", selected = newestEdited) { newestEdited = true }
+            Spacer(Modifier.weight(1f))
+            TextButton(onClick = onImport) {
+                Text("นำเข้าภาพ", style = MaterialTheme.typography.labelLarge)
+            }
         }
-        message?.let { Text(it, color = Color(0xFFB45309), fontSize = 13.sp) }
+        message?.let {
+            Text(
+                text = it,
+                color = MaterialTheme.colorScheme.secondary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            )
+        }
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("ยังไม่มีภาพที่บันทึกไว้")
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "ยังไม่มีภาพที่บันทึกไว้",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Text(
+                        text = "ภาพที่ถ่ายหรือนำเข้าจะแสดงที่นี่",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(onClick = onImport, shape = RoundedCornerShape(12.dp)) {
+                        Text("นำเข้าภาพ")
+                    }
+                }
             }
         } else if (gridMode) {
-            LazyVerticalGrid(columns = GridCells.Adaptive(150.dp), modifier = Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(150.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(filtered, key = { it.photoId }) { record ->
                     GalleryTile(record, settings) { detail = record }
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 items(filtered, key = { it.photoId }) { record ->
                     GalleryRow(record) { detail = record }
                 }
@@ -124,54 +202,76 @@ fun GalleryScreen(
     detail?.let { record ->
         AlertDialog(
             onDismissRequest = { detail = null },
-            title = { Text(record.photoId) },
+            title = {
+                Text(
+                    text = record.photoId,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
             text = {
-                Column {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     StampPreview(
                         model = record.editable,
                         source = rememberThumb(record, 1200),
                         modifier = Modifier.fillMaxWidth().aspectRatio(0.75f),
                         language = settings.language
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(if (record.isEdited) "สถานะ: ข้อมูลผ่านการแก้ไข" else if (record.originalMetadata.source == PhotoSource.CAMERA) "สถานะ: ภาพถ่ายจาก Stampak (ยังไม่แก้ไข)" else "สถานะ: ภาพนำเข้า (ไม่ใช่ภาพถ่ายยืนยันจาก Stampak)", fontWeight = FontWeight.Bold)
-                    Text("ข้อมูลจริง ณ เวลาบันทึก: ${formatTime(record.originalMetadata.capturedAtMillis)}")
-                    Text("พิกัดจริง: ${record.originalMetadata.latitude?.let { String.format(Locale.US, "%.5f", it) } ?: "ไม่มี"} , ${record.originalMetadata.longitude?.let { String.format(Locale.US, "%.5f", it) } ?: "ไม่มี"}")
-                    Text("แก้ไขล่าสุด: ${formatTime(record.updatedAtMillis)}")
-                    Text("ประวัติ: ${record.editHistory.size} รายการ")
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (record.isEdited) "สถานะ: ข้อมูลผ่านการแก้ไข" else if (record.originalMetadata.source == PhotoSource.CAMERA) "สถานะ: ภาพถ่ายจาก Stampak (ยังไม่แก้ไข)" else "สถานะ: ภาพนำเข้า (ไม่ใช่ภาพถ่ายยืนยันจาก Stampak)",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text("ข้อมูลจริง ณ เวลาบันทึก: ${formatTime(record.originalMetadata.capturedAtMillis)}", style = MaterialTheme.typography.bodySmall)
+                    Text("พิกัดจริง: ${record.originalMetadata.latitude?.let { String.format(Locale.US, "%.5f", it) } ?: "ไม่มี"} , ${record.originalMetadata.longitude?.let { String.format(Locale.US, "%.5f", it) } ?: "ไม่มี"}", style = MaterialTheme.typography.bodySmall)
+                    Text("แก้ไขล่าสุด: ${formatTime(record.updatedAtMillis)}", style = MaterialTheme.typography.bodySmall)
+                    Text("ประวัติ: ${record.editHistory.size} รายการ", style = MaterialTheme.typography.bodySmall)
                     record.editHistory.takeLast(5).forEach {
-                        Text("• ${formatTime(it.timestampMillis)} ${it.summary}", fontSize = 12.sp)
+                        Text(
+                            text = "• ${formatTime(it.timestampMillis)} ${it.summary}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
                     }
                 }
             },
             confirmButton = {
-                Row {
-                    TextButton(onClick = { detail = null; onEdit(record) }) { Text("แก้ไข") }
-                    TextButton(onClick = {
-                        scope.launch {
-                            val copy = withContext(Dispatchers.IO) { PhotoRepository.duplicatePhoto(context, record) }
-                            message = if (copy != null) "ทำสำเนาแล้ว" else "ทำสำเนาไม่สำเร็จ"
-                            onPhotosChanged()
-                            detail = null
-                        }
-                    }) { Text("ทำสำเนา") }
-                    TextButton(onClick = {
-                        scope.launch {
-                            val result = shareRecord(context, record, settings)
-                            message = result
-                        }
-                    }) { Text("แชร์") }
-                    TextButton(onClick = {
-                        scope.launch {
-                            withContext(Dispatchers.IO) { PhotoRepository.deletePhoto(context, record.photoId) }
-                            detail = null
-                            message = "ลบภาพแล้ว"
-                            onPhotosChanged()
-                        }
-                    }) { Text("ลบ", color = Color(0xFFB91C1C)) }
+                Column(horizontalAlignment = Alignment.End) {
+                    Row {
+                        TextButton(onClick = { detail = null; onEdit(record) }) { Text("แก้ไข") }
+                        TextButton(onClick = {
+                            scope.launch {
+                                val copy = withContext(Dispatchers.IO) { PhotoRepository.duplicatePhoto(context, record) }
+                                message = if (copy != null) "ทำสำเนาแล้ว" else "ทำสำเนาไม่สำเร็จ"
+                                onPhotosChanged()
+                                detail = null
+                            }
+                        }) { Text("ทำสำเนา") }
+                        TextButton(onClick = {
+                            scope.launch {
+                                val result = shareRecord(context, record, settings)
+                                message = result
+                            }
+                        }) { Text("แชร์") }
+                    }
+                    Row {
+                        TextButton(onClick = {
+                            scope.launch {
+                                withContext(Dispatchers.IO) { PhotoRepository.deletePhoto(context, record.photoId) }
+                                detail = null
+                                message = "ลบภาพแล้ว"
+                                onPhotosChanged()
+                            }
+                        }) { Text("ลบภาพ", color = MaterialTheme.colorScheme.error) }
+                        TextButton(onClick = { detail = null }) { Text("ปิด") }
+                    }
                 }
-            },
-            dismissButton = { TextButton(onClick = { detail = null }) { Text("ปิด") } }
+            }
         )
     }
 }
@@ -200,41 +300,143 @@ private fun rememberThumb(record: PhotoRecord, maxDimension: Int): ImageBitmap? 
 }
 
 @Composable
-private fun GalleryTile(record: PhotoRecord, settings: AppSettings, onClick: () -> Unit) {
-    Column(
-        Modifier.padding(4.dp).background(Color(0xFF1F2937), RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(6.dp)
+private fun GalleryFilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceVariant
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
-        val thumb = rememberThumb(record, 480)
+        Text(
+            text = text,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+        )
+    }
+}
+
+@Composable
+private fun GalleryTile(record: PhotoRecord, settings: AppSettings, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val imageShape = RoundedCornerShape(11.dp)
+    val thumb = rememberThumb(record, 480)
+    Column(
+        modifier = Modifier
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(6.dp)
+    ) {
         if (thumb != null) {
             Image(
                 bitmap = thumb,
                 contentDescription = record.photoId,
-                modifier = Modifier.fillMaxWidth().aspectRatio(0.75f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.75f)
+                    .clip(imageShape),
                 contentScale = ContentScale.Crop
             )
         } else {
-            Box(Modifier.fillMaxWidth().aspectRatio(0.75f).background(Color(0xFF374151)))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.75f)
+                    .clip(imageShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
         }
-        Text(record.editable.title.ifBlank { record.photoId }, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp)
-        Text(if (record.isEdited) "ผ่านการแก้ไข" else "ต้นฉบับ", color = if (record.isEdited) Color(0xFFFFD166) else Color(0xFF93C5FD), fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = record.editable.title.ifBlank { record.photoId },
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(
+                    if (record.isEdited) MaterialTheme.colorScheme.secondaryContainer
+                    else MaterialTheme.colorScheme.tertiaryContainer
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+        ) {
+            Text(
+                text = if (record.isEdited) "ผ่านการแก้ไข" else "ต้นฉบับ",
+                color = if (record.isEdited) MaterialTheme.colorScheme.onSecondaryContainer
+                else MaterialTheme.colorScheme.onTertiaryContainer,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+        Spacer(Modifier.height(2.dp))
     }
 }
 
 @Composable
 private fun GalleryRow(record: PhotoRecord, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    val thumb = rememberThumb(record, 220)
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Color(0xFF1F2937), RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .clickable(onClick = onClick)
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val thumb = rememberThumb(record, 220)
         if (thumb != null) {
-            Image(bitmap = thumb, contentDescription = record.photoId, modifier = Modifier.height(72.dp).aspectRatio(1f), contentScale = ContentScale.Crop)
+            Image(
+                bitmap = thumb,
+                contentDescription = record.photoId,
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Box(
+                Modifier
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            )
         }
-        Spacer(Modifier.padding(6.dp))
-        Column(Modifier.weight(1f)) {
-            Text(record.editable.title.ifBlank { record.editable.place.ifBlank { record.photoId } }, color = Color.White, fontWeight = FontWeight.Bold)
-            Text("${record.editable.dateText} ${record.editable.timeText}", color = Color(0xFFD1D5DB), fontSize = 12.sp)
-            Text(if (record.isEdited) "ข้อมูลผ่านการแก้ไข" else "ต้นฉบับ", color = if (record.isEdited) Color(0xFFFFD166) else Color(0xFF93C5FD), fontSize = 12.sp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = record.editable.title.ifBlank {
+                    record.editable.place.ifBlank { record.photoId }
+                },
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${record.editable.dateText} ${record.editable.timeText}",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Text(
+                text = if (record.isEdited) "ข้อมูลผ่านการแก้ไข" else "ต้นฉบับ",
+                color = if (record.isEdited) MaterialTheme.colorScheme.secondary
+                else MaterialTheme.colorScheme.tertiary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }

@@ -12,16 +12,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,14 +34,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,37 +68,21 @@ private val AppTab.label: String
         AppTab.SETTINGS -> "ตั้งค่า"
     }
 
-private val AppTab.icon: String
+private val AppTab.iconRes: Int
     get() = when (this) {
-        AppTab.CAMERA -> "◉"
-        AppTab.GALLERY -> "▦"
-        AppTab.TEMPLATES -> "✦"
-        AppTab.SETTINGS -> "⚙"
+        AppTab.CAMERA -> R.drawable.ic_tab_camera
+        AppTab.GALLERY -> R.drawable.ic_tab_gallery
+        AppTab.TEMPLATES -> R.drawable.ic_tab_templates
+        AppTab.SETTINGS -> R.drawable.ic_tab_settings
     }
 
-@Composable
-private fun StampakTheme(darkTheme: Boolean, content: @Composable () -> Unit) {
-    val colors = if (darkTheme) {
-        darkColorScheme(
-            primary = Color(0xFFFF7A3D),
-            onPrimary = Color.White,
-            background = Color(0xFF141833),
-            surface = Color(0xFF1B1F3B),
-            onSurface = Color(0xFFFFF8F2),
-            onBackground = Color(0xFFFFF8F2)
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF1B1F3B),
-            onPrimary = Color.White,
-            background = Color(0xFFFFF8F2),
-            surface = Color.White,
-            onSurface = Color(0xFF1B1F3B),
-            onBackground = Color(0xFF1B1F3B)
-        )
+private val AppTab.subtitle: String
+    get() = when (this) {
+        AppTab.CAMERA -> "ถ่ายภาพพร้อมแสตมป์"
+        AppTab.GALLERY -> "จัดการและค้นหาภาพที่บันทึกไว้"
+        AppTab.TEMPLATES -> "เลือกสไตล์แสตมป์ให้เหมาะกับงาน"
+        AppTab.SETTINGS -> "ปรับการแสดงผล การบันทึก และการส่งออก"
     }
-    MaterialTheme(colorScheme = colors, content = content)
-}
 
 @Composable
 private fun StampakApp() {
@@ -181,31 +166,53 @@ private fun StampakApp() {
         )
     }
 
+    val showMainTopBar = editingRecord == null && tab != AppTab.CAMERA
     Scaffold(
+        topBar = {
+            if (showMainTopBar) {
+                StampakTopBar(title = tab.label, subtitle = tab.subtitle)
+            }
+        },
         bottomBar = {
-            NavigationBar {
-                AppTab.values().forEach { item ->
-                    NavigationBarItem(
-                        selected = tab == item && editingRecord == null,
-                        onClick = {
-                            editingRecord = null
-                            tab = item
-                        },
-                        icon = {
-                            Text(
-                                item.icon,
-                                fontSize = 19.sp,
-                                fontWeight = if (tab == item) FontWeight.Bold else FontWeight.Medium
+            Column {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.outlineVariant)
+                )
+                NavigationBar {
+                    AppTab.values().forEach { item ->
+                        val selected = tab == item && editingRecord == null
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                editingRecord = null
+                                tab = item
+                            },
+                            icon = {
+                                Icon(
+                                    painter = painterResource(item.iconRes),
+                                    contentDescription = item.label,
+                                    modifier = Modifier.size(23.dp)
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        label = {
-                            Text(
-                                item.label,
-                                fontSize = 11.sp,
-                                fontWeight = if (tab == item) FontWeight.SemiBold else FontWeight.Normal
-                            )
-                        }
-                    )
+                        )
+                    }
                 }
             }
         }

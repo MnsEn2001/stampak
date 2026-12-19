@@ -14,6 +14,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,10 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -274,6 +278,28 @@ fun CameraScreen(
             }
         }
 
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(150.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xB3000000), Color.Transparent)
+                    )
+                )
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(220.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color(0xCC000000))
+                    )
+                )
+        )
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(16.dp)
         ) {
@@ -291,12 +317,27 @@ fun CameraScreen(
                         contentDescription = "Stampak logo",
                         modifier = Modifier.size(26.dp)
                     )
-                    Text("STAMPAK", color = Color(0xFFF4A261), fontSize = 20.sp)
+                    Column {
+                    Text(
+                        text = "STAMPAK",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 2.2.sp
+                    )
+                    Text(
+                        text = if (settings.language == AppLanguage.TH) "กล้องถ่ายภาพ" else "CAMERA",
+                        color = Color(0xFFFFC7AD),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 1.3.sp
+                    )
+                }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onOpenGallery) { Text("แกลเลอรี", color = Color.White) }
-                    TextButton(onClick = onOpenEditor) { Text("แก้ไข", color = Color.White) }
-                    TextButton(onClick = onOpenSettings) { Text("ตั้งค่า", color = Color.White) }
+                    TextButton(onClick = onOpenGallery) { Text("แกลเลอรี", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                    TextButton(onClick = onOpenEditor) { Text("แก้ไข", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                    TextButton(onClick = onOpenSettings) { Text("ตั้งค่า", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
                 }
             }
             Text(
@@ -307,7 +348,14 @@ fun CameraScreen(
             )
             status?.let {
                 Spacer(Modifier.height(6.dp))
-                Text(it, color = Color(0xFFFFD166), fontSize = 13.sp)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color(0xB3000000))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(it, color = Color(0xFFFFD166), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
 
@@ -315,7 +363,16 @@ fun CameraScreen(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Slider(value = zoom, onValueChange = { zoom = it }, modifier = Modifier.fillMaxWidth(0.6f))
+            Slider(
+                value = zoom,
+                onValueChange = { zoom = it },
+                modifier = Modifier.fillMaxWidth(0.6f),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.35f)
+                )
+            )
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -323,8 +380,8 @@ fun CameraScreen(
             ) {
                 TextButton(onClick = {
                     lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
-                }) { Text("สลับกล้อง", color = Color.White) }
-                TextButton(onClick = { flashOn = !flashOn }) { Text(if (flashOn) "แฟลชเปิด" else "แฟลชปิด", color = Color.White) }
+                }) { Text("สลับกล้อง", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
+                TextButton(onClick = { flashOn = !flashOn }) { Text(if (flashOn) "แฟลชเปิด" else "แฟลชปิด", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
                 Button(
                     onClick = {
                         if (busy || imageCapture == null) return@Button
@@ -367,11 +424,11 @@ fun CameraScreen(
                     },
                     modifier = Modifier.size(78.dp).clip(CircleShape),
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White)
-                ) { Text(if (busy) "…" else "ถ่าย", color = Color.Black) }
+                ) { Text(if (busy) "…" else "ถ่าย", color = Color(0xFF141830), fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                 TextButton(onClick = { torchOn = !torchOn }) {
-                    Text(if (torchOn) "ไฟฉายเปิด" else "ไฟฉายปิด", color = Color.White)
+                    Text(if (torchOn) "ไฟฉายเปิด" else "ไฟฉายปิด", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
-                TextButton(onClick = onOpenGallery) { Text("รูป", color = Color.White) }
+                TextButton(onClick = onOpenGallery) { Text("รูป", color = Color.White.copy(alpha = 0.92f), fontSize = 12.sp, fontWeight = FontWeight.Medium) }
             }
         }
     }
