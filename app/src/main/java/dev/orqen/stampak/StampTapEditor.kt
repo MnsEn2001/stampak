@@ -224,6 +224,8 @@ fun StampTapEditor(
                                 model = model,
                                 language = language,
                                 accent = accent,
+                                onUseCurrentLocation = onUseCurrentLocation,
+                                locationBusy = locationBusy,
                                 onSelectElement = { selected = it },
                                 onModelChange = onModelChange
                             )
@@ -241,6 +243,8 @@ private fun OverlayEditorContent(
     model: StampModel,
     language: AppLanguage,
     accent: Color,
+    onUseCurrentLocation: (() -> Unit)?,
+    locationBusy: Boolean,
     onSelectElement: (StampElement) -> Unit,
     onModelChange: (StampModel) -> Unit
 ) {

@@ -33,12 +33,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -74,7 +74,7 @@ private val ErrorInk = Color(0xFFB0493A)
 
 /** สีช่องกรอกที่การันตีความต่างจากพื้นหลังกระดาษ ไม่ขึ้นกับธีมมืด/สว่างของระบบ */
 @Composable
-private fun editorFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+private fun editorFieldColors(): TextFieldColors = TextFieldDefaults.outlinedTextFieldColors(
     focusedTextColor = InkColor,
     unfocusedTextColor = InkColor,
     disabledTextColor = MutedInk,
