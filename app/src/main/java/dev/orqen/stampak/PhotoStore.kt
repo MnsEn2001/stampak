@@ -305,7 +305,10 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context.applicationContext
                     MapCorner.values(),
                     defaults.mapCorner
                 ),
-                mapSize = json.optDouble("mapSize", defaults.mapSize.toDouble()).toFloat().coerceIn(0.18f, 0.55f),
+                mapSize = json.optDouble("mapSize", defaults.mapSize.toDouble()).toFloat().coerceIn(
+                    StampMetrics.MAP_MIN,
+                    StampMetrics.MAP_MAX
+                ),
                 zoom = json.optInt("zoom", defaults.zoom).coerceIn(MapCoordinates.MIN_ZOOM, MapCoordinates.MAX_ZOOM),
                 mapStyle = enumOrNull(
                     json.optString("mapStyle", defaults.mapStyle.name),
@@ -331,7 +334,10 @@ class PhotoStore(context: Context) : SQLiteOpenHelper(context.applicationContext
                     StampFont.values(),
                     defaults.font
                 ),
-                fontScale = json.optDouble("fontScale", defaults.fontScale.toDouble()).toFloat().coerceIn(0.6f, 1.8f),
+                fontScale = json.optDouble("fontScale", defaults.fontScale.toDouble()).toFloat().coerceIn(
+                    StampMetrics.FONT_SCALE_MIN,
+                    StampMetrics.FONT_SCALE_MAX
+                ),
                 opacity = json.optDouble("opacity", defaults.opacity.toDouble()).toFloat().coerceIn(0.2f, 1f),
                 panelOpacity = json.optDouble("panelOpacity", defaults.panelOpacity.toDouble()).toFloat().coerceIn(0f, 1f),
                 textBackgroundArgb = json.optLong("textBackgroundArgb", defaults.textBackgroundArgb),

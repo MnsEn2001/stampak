@@ -1,5 +1,6 @@
 package dev.orqen.stampak
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +74,9 @@ fun StampEditorScreen(
     val coordinatesValid = parsedLat != null && parsedLng != null
     val accent = Color(model.accentArgb.toInt())
     val th = language == AppLanguage.TH
+    val previewAspect = photo?.let { it.width.toFloat() / it.height.coerceAtLeast(1).toFloat() }
+        ?.takeIf { it.isFinite() && it > 0.2f && it < 5f }
+        ?: 0.75f
 
     fun setTimestampNow() {
         val now = System.currentTimeMillis()
@@ -94,19 +100,29 @@ fun StampEditorScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(
-                        text = "STAMPAK",
-                        color = InkColor,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_stampak_logo),
+                        contentDescription = "Stampak logo",
+                        modifier = Modifier.size(38.dp)
                     )
-                    Text(
-                        text = if (th) "สร้างแสตมป์จากรูปของคุณ ปรับได้ทุกจุด" else "Turn your photo into a stamp, edit anything",
-                        color = MutedInk,
-                        fontSize = 12.sp
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "STAMPAK",
+                            color = InkColor,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.sp
+                        )
+                        Text(
+                            text = if (th) "สร้างแสตมป์จากรูปของคุณ ปรับได้ทุกจุด" else "Turn your photo into a stamp, edit anything",
+                            color = MutedInk,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
 
@@ -119,12 +135,25 @@ fun StampEditorScreen(
                             .background(Color(0xFFDBD3C4))
                             .padding(8.dp)
                     ) {
-                        StampPreview(
-                            model = model,
-                            source = photo,
-                            language = language,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(previewAspect)
+                                .clip(RoundedCornerShape(16.dp))
+                        ) {
+                            StampPreview(
+                                model = model,
+                                source = photo,
+                                language = language,
+                                modifier = Modifier.matchParentSize()
+                            )
+                            StampTapEditor(
+                                model = model,
+                                language = language,
+                                onModelChange = onModelChange,
+                                modifier = Modifier.matchParentSize()
+                            )
+                        }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -146,7 +175,7 @@ fun StampEditorScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(if (th) "เลือกรูป" else "Pick photo", color = InkColor, fontWeight = FontWeight.Bold)
+                            Text(if (th) "อัปโหลดรูป" else "Upload photo", color = InkColor, fontWeight = FontWeight.Bold)
                         }
                         if (photo != null) {
                             TextButton(onClick = onClearPhoto, enabled = !busy) {
@@ -489,9 +518,9 @@ fun StampEditorScreen(
                             (if (th) "ขนาดแผนที่ • " else "Map size • ") + "${(model.mapSize * 100).roundToInt()}%"
                         )
                         Slider(
-                            value = model.mapSize.coerceIn(0.18f, 0.55f),
+                            value = model.mapSize.coerceIn(StampMetrics.MAP_MIN, StampMetrics.MAP_MAX),
                             onValueChange = { onModelChange(model.copy(mapSize = (it * 100).roundToInt() / 100f)) },
-                            valueRange = 0.18f..0.55f
+                            valueRange = StampMetrics.MAP_MIN..StampMetrics.MAP_MAX
                         )
                         SettingLabel((if (th) "ระยะซูม • Z" else "Zoom • Z") + "${model.zoom}")
                         Slider(
@@ -545,9 +574,12 @@ fun StampEditorScreen(
                         (if (th) "ขนาดตัวอักษร • " else "Font size • ") + String.format(java.util.Locale.US, "%.2f", model.fontScale)
                     )
                     Slider(
-                        value = model.fontScale.coerceIn(0.6f, 1.8f),
+                        value = model.fontScale.coerceIn(
+                            StampMetrics.FONT_SCALE_MIN,
+                            StampMetrics.FONT_SCALE_MAX
+                        ),
                         onValueChange = { onModelChange(model.copy(fontScale = it)) },
-                        valueRange = 0.6f..1.8f
+                        valueRange = StampMetrics.FONT_SCALE_MIN..StampMetrics.FONT_SCALE_MAX
                     )
                     SettingLabel(
                         (if (th) "ความโปร่งแสง • " else "Opacity • ") + "${(model.opacity * 100).roundToInt()}%"

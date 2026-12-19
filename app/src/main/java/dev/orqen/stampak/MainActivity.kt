@@ -278,6 +278,72 @@ private fun RecordEditorScreen(
     var status by remember(record.photoId) { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
+    val uploadLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null && !busy) {
+            scope.launch {
+                busy = true
+                status = "กำลังอัปโหลดรูป..."
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val imported = PhotoRepository.importPhoto(
+                            context = context.applicationContext,
+                            uri = uri,
+                            settings = settings,
+                            template = AppPreferences.defaultTemplate(
+                                context.applicationContext,
+                                settings
+                            ),
+                            language = settings.language
+                        ) ?: return@runCatching null
+                        val fresh = imported.editable
+                        val carryModel = model.copy(
+                            photoNumber = fresh.photoNumber,
+                            dateText = fresh.dateText,
+                            timeText = fresh.timeText,
+                            weekdayText = fresh.weekdayText,
+                            timestampMillis = fresh.timestampMillis,
+                            timezoneId = fresh.timezoneId,
+                            latText = fresh.latText,
+                            lngText = fresh.lngText,
+                            lat = fresh.lat,
+                            lng = fresh.lng,
+                            accuracyMeters = fresh.accuracyMeters,
+                            altitudeMeters = fresh.altitudeMeters,
+                            addressCountry = fresh.addressCountry,
+                            addressProvince = fresh.addressProvince,
+                            addressDistrict = fresh.addressDistrict,
+                            addressSubdistrict = fresh.addressSubdistrict,
+                            addressStreet = fresh.addressStreet,
+                            addressPostal = fresh.addressPostal,
+                            addressPlaceName = fresh.addressPlaceName
+                        )
+                        PhotoRepository.saveEdits(
+                            context = context.applicationContext,
+                            record = imported,
+                            updatedEditable = carryModel,
+                            action = "upload",
+                            summary = "อัปโหลดรูปใหม่เพื่อแก้ไข",
+                            templateId = imported.watermarkTemplateId
+                        )
+                    }
+                }
+                busy = false
+                outcome.onSuccess { saved ->
+                    if (saved != null) {
+                        status = "อัปโหลดรูปใหม่แล้ว"
+                        onSaved(saved)
+                    } else {
+                        status = "อัปโหลดรูปไม่สำเร็จ ลองเลือกรูปอื่น"
+                    }
+                }.onFailure {
+                    status = "อัปโหลดรูปไม่สำเร็จ: ${it.message ?: "ไม่ทราบสาเหตุ"}"
+                }
+            }
+        }
+    }
+
     LaunchedEffect(record.photoId) {
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
@@ -336,7 +402,10 @@ private fun RecordEditorScreen(
                 status = "ภาพที่บันทึกแล้วจะไม่ถูกเขียนทับ ใช้การนำเข้าภาพใหม่หากต้องการเปลี่ยนภาพต้นฉบับ"
             },
             onPickPhoto = {
-                status = "จัดการภาพต้นฉบับได้จากแกลเลอรี โดยใช้ปุ่มนำเข้าภาพ"
+                if (!busy) {
+                    status = null
+                    uploadLauncher.launch("image/*")
+                }
             },
             onClearPhoto = {
                 status = "ไม่ลบภาพต้นฉบับจากการแก้ไขตราประทับ"

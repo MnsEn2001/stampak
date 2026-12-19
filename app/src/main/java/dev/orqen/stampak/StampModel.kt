@@ -111,7 +111,7 @@ data class StampModel(
 
     val mapVisible: Boolean = true,
     val mapCorner: MapCorner = MapCorner.BOTTOM_RIGHT,
-    val mapSize: Float = 0.34f,
+    val mapSize: Float = StampMetrics.MAP_DEFAULT,
     val zoom: Int = 15,
     val mapStyle: MapStyle = MapStyle.STANDARD,
     val mapLayer: MapLayer = MapLayer.STREET,
@@ -122,7 +122,7 @@ data class StampModel(
     val cardTheme: CardTheme = CardTheme.GLASS,
     val accentArgb: Long = 0xFFF4A261,
     val font: StampFont = StampFont.SANS,
-    val fontScale: Float = 1.0f,
+    val fontScale: Float = StampMetrics.FONT_SCALE_DEFAULT,
     val opacity: Float = 1.0f,
     val panelOpacity: Float = 0.86f,
     val textBackgroundArgb: Long = 0xCC111827,

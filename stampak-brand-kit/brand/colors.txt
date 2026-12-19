@@ -1,0 +1,8 @@
+STAMPAK BRAND COLORS
+Stamp gradient start (red-orange): #FF4B35
+Stamp gradient end (orange):       #FF8A1F
+Accent / second hand:              #FF6A2B
+Navy (wordmark, clock):            #1B1F3B
+Tagline gray-blue:                 #6B7399
+Cream (icon background):           #FFF8F2
+Typeface: Poppins Bold (wordmark), Poppins Regular, tracked +12% (tagline)

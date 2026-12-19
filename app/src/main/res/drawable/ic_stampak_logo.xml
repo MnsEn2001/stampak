@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- โลโก้ STAMPAK จาก stampak-brand-kit/logo/svg/stampak-icon-color.svg -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="1000"
+    android:viewportHeight="1000">
+
+    <!-- กรอบสี่เหลี่ยมมุมมนและพื้นไล่สี -->
+    <path
+        android:pathData="M27,0 L973,0 A27,27 0 0 1 1000,27 L1000,973 A27,27 0 0 1 973,1000 L27,1000 A27,27 0 0 1 0,973 L0,27 A27,27 0 0 1 27,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="1000"
+                android:endY="1000">
+                <item android:offset="0" android:color="#FFFF4B35" />
+                <item android:offset="1" android:color="#FFFF8A1F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path
+        android:pathData="M154,108 L846,108 A46,46 0 0 1 892,154 L892,846 A46,46 0 0 1 846,892 L154,892 A46,46 0 0 1 108,846 L108,154 A46,46 0 0 1 154,108 Z"
+        android:fillColor="#1B1F3B" />
+
+    <!-- หน้าปัดด้านใน -->
+    <path android:pathData="M108,500 A392,392 0 1 1 892,500 A392,392 0 1 1 108,500 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="108"
+                android:startY="108"
+                android:endX="892"
+                android:endY="892">
+                <item android:offset="0" android:color="#FFFF4B35" />
+                <item android:offset="1" android:color="#FFFF8A1F" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M134,500 A366,366 0 1 1 866,500 A366,366 0 1 1 134,500 Z"
+        android:fillColor="#1B1F3B" />
+    <path android:pathData="M164,500 A336,336 0 1 1 836,500 A336,336 0 1 1 164,500 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="164"
+                android:startY="164"
+                android:endX="836"
+                android:endY="836">
+                <item android:offset="0" android:color="#FFC9CCDB" />
+                <item android:offset="0.5" android:color="#FFFFFFFF" />
+                <item android:offset="1" android:color="#FFFFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M200,512 A318,318 0 1 1 836,512 A318,318 0 1 1 200,512 Z"
+        android:fillColor="#FFFFFFFF" />
+
+    <!-- ขีดบอกเวลาและเข็ม -->
+    <path
+        android:pathData="M500,252 L500,188 M748,500 L812,500 M500,748 L500,812 M252,500 L188,500"
+        android:strokeColor="#1B1F3B"
+        android:strokeWidth="26"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M634,267.9 L651,238.5 M732.1,366 L761.5,349 M732.1,634 L761.5,651 M634,732.1 L651,761.5 M366,732.1 L349,761.5 M267.9,634 L238.5,651 M267.9,366 L238.5,349 M366,267.9 L349,238.5"
+        android:strokeColor="#1B1F3B"
+        android:strokeWidth="17"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M500,500 L330,395"
+        android:strokeColor="#1B1F3B"
+        android:strokeWidth="40"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M500,500 L705,305"
+        android:strokeColor="#1B1F3B"
+        android:strokeWidth="30"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M534,464 L312,699"
+        android:strokeColor="#FF6A2B"
+        android:strokeWidth="10"
+        android:strokeLineCap="round" />
+
+    <path
+        android:pathData="M464,500 A36,36 0 1 1 536,500 A36,36 0 1 1 464,500 Z"
+        android:fillColor="#1B1F3B" />
+    <path
+        android:pathData="M479,500 A21,21 0 1 1 521,500 A21,21 0 1 1 479,500 Z"
+        android:fillColor="#FF6A2B" />
+</vector>

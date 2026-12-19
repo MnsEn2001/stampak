@@ -114,7 +114,7 @@ object TemplateCatalog {
             visuals = StampModel(
                 mapVisible = true,
                 mapCorner = MapCorner.BOTTOM_RIGHT,
-                mapSize = 0.34f,
+                mapSize = 0.26f,
                 mapLayer = MapLayer.STREET,
                 mapStyle = MapStyle.STANDARD,
                 cardTheme = CardTheme.GLASS,
@@ -132,7 +132,7 @@ object TemplateCatalog {
             visuals = StampModel(
                 mapVisible = true,
                 mapCorner = MapCorner.BOTTOM_RIGHT,
-                mapSize = 0.40f,
+                mapSize = 0.30f,
                 mapLayer = MapLayer.SATELLITE,
                 mapStyle = MapStyle.STANDARD,
                 cardTheme = CardTheme.INK,
@@ -176,7 +176,7 @@ object TemplateCatalog {
             visuals = StampModel(
                 mapVisible = true,
                 mapCorner = MapCorner.BOTTOM_RIGHT,
-                mapSize = 0.32f,
+                mapSize = 0.25f,
                 mapLayer = MapLayer.STREET,
                 cardTheme = CardTheme.GLASS,
                 accentArgb = 0xFF2EC4B6,
@@ -198,7 +198,7 @@ object TemplateCatalog {
             visuals = StampModel(
                 mapVisible = true,
                 mapCorner = MapCorner.BOTTOM_RIGHT,
-                mapSize = 0.38f,
+                mapSize = 0.29f,
                 mapLayer = MapLayer.SATELLITE,
                 cardTheme = CardTheme.INK,
                 accentArgb = 0xFFF4A261,
@@ -221,7 +221,7 @@ object TemplateCatalog {
             visuals = StampModel(
                 mapVisible = true,
                 mapCorner = MapCorner.BOTTOM_RIGHT,
-                mapSize = 0.33f,
+                mapSize = 0.26f,
                 mapLayer = MapLayer.STREET,
                 cardTheme = CardTheme.GLASS,
                 accentArgb = 0xFFB7E36B,

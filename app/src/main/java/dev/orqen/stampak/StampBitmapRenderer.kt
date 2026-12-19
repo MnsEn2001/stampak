@@ -64,8 +64,9 @@ object StampBitmapRenderer {
         language: AppLanguage,
         cacheOnlyMap: Boolean
     ) {
-        val unit = min(w, h) / 1000f
-        val pad = 28f * unit
+        val layout = StampLayoutCalculator.compute(model, w, h, language)
+        val unit = layout.unit
+        val pad = layout.pad
         val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             typeface = typefaceFor(model.font)
@@ -78,85 +79,57 @@ object StampBitmapRenderer {
         val textColor = model.customTextColor?.let { it.toInt() } ?: Color.WHITE
         textPaint.color = textColor
 
-        if (model.mapVisible) {
-            val size = (w * model.mapSize.coerceIn(0.18f, 0.6f)).coerceAtMost(w * 0.6f)
-            val left = when (model.mapCorner) {
-                MapCorner.BOTTOM_RIGHT, MapCorner.TOP_RIGHT -> w - pad - size
-                else -> pad
-            }
-            val top = when (model.mapCorner) {
-                MapCorner.TOP_RIGHT, MapCorner.TOP_LEFT -> pad + 70f * unit
-                else -> h - pad - size
-            }
+        layout.mapBox?.let { mapBox ->
             drawMap(
                 context = context,
                 canvas = canvas,
                 model = model,
-                rect = RectF(left, top, left + size, top + size),
+                rect = RectF(mapBox.left, mapBox.top, mapBox.right, mapBox.bottom),
                 unit = unit,
                 language = language,
                 cacheOnlyMap = cacheOnlyMap
             )
         }
 
-        val dockLeft = pad
-        val dockTop = if (model.infoDock == InfoDock.TOP_LEFT) pad + 70f * unit else h * 0.48f
-        val dockWidth = w - pad * 2f - if (model.mapVisible && model.mapCorner in listOf(MapCorner.BOTTOM_RIGHT, MapCorner.TOP_RIGHT)) {
-            w * model.mapSize.coerceIn(0.18f, 0.6f) + pad * 0.6f
-        } else 0f
-        val box = RectF(dockLeft, dockTop, max(dockLeft + 260f * unit, dockLeft + dockWidth), h - pad)
+        val box = RectF(
+            layout.dockBox.left,
+            layout.dockBox.top,
+            layout.dockBox.right,
+            layout.dockBox.bottom
+        )
         if (model.showPanelBackground) {
             val alpha = (model.panelOpacity.coerceIn(0f, 1f) * 255).toInt()
             val panel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = backgroundColor(model.cardTheme, alpha)
             }
-            canvas.drawRoundRect(box, 22f * unit, 22f * unit, panel)
+            val radius = StampMetrics.PANEL_RADIUS * unit
+            canvas.drawRoundRect(box, radius, radius, panel)
         }
 
-        val requestedScale = model.fontScale.coerceIn(0.6f, 1.8f)
-        val hasHeader = model.showTime && model.timeText.isNotBlank()
-        val titleCount = if (model.showTitle && model.title.isNotBlank()) 1 else 0
-        val visibleLineCount = listOf(
-            model.showTitle && model.title.isNotBlank(),
-            model.showPlace && model.place.isNotBlank(),
-            model.showCaption && model.caption.isNotBlank(),
-            model.showCompany && model.company.isNotBlank(),
-            model.showEmployee && model.employee.isNotBlank(),
-            model.showJobDetail && model.jobDetail.isNotBlank(),
-            model.showNote && model.note.isNotBlank(),
-            model.showCoordinates && model.hasCoordinates,
-            model.showAltitude && model.altitudeMeters != null,
-            model.showAccuracy && model.accuracyMeters != null
-        ).count { it } +
-            (if (model.showAddress) StampFormat.addressLines(model).size else 0)
-        val lineSpaceAtOne = titleCount * 34f * unit + (visibleLineCount - titleCount).coerceAtLeast(0) * 29f * unit
-        val headerAdvance = if (hasHeader) 108f else 32f
-        val fitScale = minOf(
-            requestedScale,
-            box.height() / ((headerAdvance + 18f) * unit + lineSpaceAtOne).coerceAtLeast(1f)
-        ).coerceAtLeast(0.26f)
-        val headerBaselineY = dockTop + (if (hasHeader) 68f * unit * fitScale else 0f)
-        var y = dockTop + headerAdvance * unit * fitScale
-        val left = dockLeft + 22f * unit * fitScale
-        val maxTextWidth = (box.width() - 44f * unit * fitScale).coerceAtLeast(120f * unit * fitScale)
+        val fitScale = layout.fitScale
+        val hasHeader = layout.hasHeader
+        val headerBaselineY = layout.headerBaselineY
+        var y = layout.dockBox.top + layout.headerAdvance
+        val left = layout.contentLeft
+        val maxTextWidth = layout.maxTextWidth
 
         if (hasHeader) {
             val hasRightHeader = (model.showDate && model.dateText.isNotBlank()) || model.weekdayText.isNotBlank()
             val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
-                textSize = 72f * unit * fitScale
+                textSize = StampMetrics.TIME_SIZE * unit * fitScale
                 typeface = Typeface.create(typefaceFor(model.font), Typeface.BOLD)
                 alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
             }
             val timeCap = maxTextWidth * if (hasRightHeader) 0.56f else 1f
-            timePaint.textSize = fittedTextSize(model.timeText, timePaint, timeCap, 0.62f)
+            timePaint.textSize = fittedTextSize(model.timeText, timePaint, timeCap, 0.58f)
             val time = fitText(model.timeText, timePaint, timeCap)
             canvas.drawText(time, left, headerBaselineY, timePaint)
             val timeWidth = timePaint.measureText(time)
-            val dividerX = left + timeWidth + 18f * unit * fitScale
+            val dividerX = left + timeWidth + 12f * unit * fitScale
             val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accent
-                strokeWidth = 5f * unit * fitScale
+                strokeWidth = 4f * unit * fitScale
                 style = Paint.Style.STROKE
             }
             canvas.drawLine(
@@ -166,33 +139,53 @@ object StampBitmapRenderer {
                 headerBaselineY + timePaint.textSize * 0.12f,
                 dividerPaint
             )
-            val rightX = dividerX + 22f * unit * fitScale
+            val rightX = dividerX + 16f * unit * fitScale
             val rightWidth = (left + maxTextWidth - rightX).coerceAtLeast(60f * unit * fitScale)
             var dy = headerBaselineY - timePaint.textSize * 0.46f
-            val datePaint = textPaintFor(textPaint, 30f * unit * fitScale, Typeface.BOLD, model.opacity)
+            val datePaint = textPaintFor(
+                textPaint,
+                StampMetrics.DATE_SIZE * unit * fitScale,
+                Typeface.BOLD,
+                model.opacity
+            )
             if (model.showDate && model.dateText.isNotBlank()) {
                 datePaint.textSize = fittedTextSize(model.dateText, datePaint, rightWidth, 0.42f)
                 canvas.drawText(fitText(model.dateText, datePaint, rightWidth), rightX, dy, datePaint)
             }
             if (model.weekdayText.isNotBlank()) {
                 if (model.showDate && model.dateText.isNotBlank()) {
-                    dy += datePaint.textSize * 1.08f
+                    dy += datePaint.textSize * 1.02f
                 }
-                val weekdayPaint = textPaintFor(textPaint, 23f * unit * fitScale, Typeface.NORMAL, model.opacity)
+                val weekdayPaint = textPaintFor(
+                    textPaint,
+                    StampMetrics.WEEKDAY_SIZE * unit * fitScale,
+                    Typeface.NORMAL,
+                    model.opacity
+                )
                 weekdayPaint.textSize = fittedTextSize(model.weekdayText, weekdayPaint, rightWidth, 0.42f)
                 canvas.drawText(fitText(model.weekdayText, weekdayPaint, rightWidth), rightX, dy, weekdayPaint)
             }
         }
 
-        val linePaint = textPaintFor(textPaint, 24f * unit * fitScale, Typeface.NORMAL, model.opacity)
-        val boldPaint = textPaintFor(textPaint, 27f * unit * fitScale, Typeface.BOLD, model.opacity)
+        val linePaint = textPaintFor(
+            textPaint,
+            StampMetrics.BODY_SIZE * unit * fitScale,
+            Typeface.NORMAL,
+            model.opacity
+        )
+        val boldPaint = textPaintFor(
+            textPaint,
+            StampMetrics.TITLE_SIZE * unit * fitScale,
+            Typeface.BOLD,
+            model.opacity
+        )
 
         fun line(text: String, bold: Boolean = false, color: Int? = null) {
             if (text.isBlank() || y > box.bottom - 10f * unit * fitScale) return
             val paint = if (bold) boldPaint else linePaint
             paint.color = color ?: textColor
             drawFittedText(canvas, text, paint, maxTextWidth, left, y - paint.ascent())
-            y += if (bold) 34f * unit * fitScale else 29f * unit * fitScale
+            y += (if (bold) StampMetrics.TITLE_ADVANCE else StampMetrics.BODY_ADVANCE) * unit * fitScale
         }
 
         if (model.showTitle) line(model.title, bold = true, color = accent)
@@ -220,24 +213,51 @@ object StampBitmapRenderer {
         // แบรนด์และหมายเลขภาพมุมขวาบน/ขอบขวา
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accent
-            textSize = 30f * unit
+            textSize = StampMetrics.BRAND_SIZE * unit
             typeface = Typeface.create(typefaceFor(model.font), Typeface.BOLD)
             textAlign = Paint.Align.RIGHT
             alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
         }
         if (model.showLogo) {
-            canvas.drawText("STAMPAK", w - pad, pad + 28f * unit, brandPaint)
+            val box = layout.brandBox
+            if (box != null) {
+                val gap = StampMetrics.BRAND_GAP * unit
+                val maxWordWidth = (box.width - box.height - gap).coerceAtLeast(0f)
+                brandPaint.textSize = fittedTextSize("STAMPAK", brandPaint, maxWordWidth, 0.7f)
+                val wordWidth = brandPaint.measureText("STAMPAK")
+                val logoRight = box.right - wordWidth - gap
+                val logoLeft = logoRight - box.height
+                val logo = context.getDrawable(R.drawable.ic_stampak_logo)?.mutate()
+                if (logo != null && logoLeft >= box.left - 0.5f) {
+                    logo.alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
+                    logo.setBounds(
+                        logoLeft.toInt(),
+                        box.top.toInt(),
+                        logoRight.toInt(),
+                        box.bottom.toInt()
+                    )
+                    logo.draw(canvas)
+                }
+                canvas.drawText(
+                    "STAMPAK",
+                    box.right,
+                    box.top + StampMetrics.BRAND_BASELINE * unit,
+                    brandPaint
+                )
+            }
         }
         if (model.showPhotoNumber && model.photoNumber.isNotBlank()) {
             val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textColor
-                textSize = 22f * unit
+                textSize = StampMetrics.PHOTO_NUMBER_SIZE * unit
                 typeface = typefaceFor(model.font)
                 alpha = (model.opacity.coerceIn(0.2f, 1f) * 255).toInt()
             }
+            val numberX = w - StampMetrics.PHOTO_NUMBER_EDGE * unit
+            val numberY = h - pad - StampMetrics.PHOTO_NUMBER_TOP_OFFSET * unit
             canvas.save()
-            canvas.rotate(90f, w - 22f * unit, h - pad - 120f * unit)
-            canvas.drawText(model.photoNumber, w - 22f * unit, h - pad - 120f * unit, numberPaint)
+            canvas.rotate(90f, numberX, numberY)
+            canvas.drawText(model.photoNumber, numberX, numberY, numberPaint)
             canvas.restore()
         }
     }
@@ -327,13 +347,13 @@ object StampBitmapRenderer {
                 )
             }
             val pin = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = model.pinColorArgb.toInt() }
-            canvas.drawCircle(cx, cy, 9f * unit, pin)
+            canvas.drawCircle(cx, cy, 7.5f * unit, pin)
             val pinStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
                 style = Paint.Style.STROKE
-                strokeWidth = 2.5f * unit
+                strokeWidth = 2f * unit
             }
-            canvas.drawCircle(cx, cy, 9f * unit, pinStroke)
+            canvas.drawCircle(cx, cy, 7.5f * unit, pinStroke)
             canvas.restore()
         }
 
@@ -345,26 +365,26 @@ object StampBitmapRenderer {
             }
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.WHITE
-                textSize = 24f * unit
+                textSize = 20f * unit
                 textAlign = Paint.Align.CENTER
             }
-            canvas.drawText(msg, rect.centerX(), rect.centerY() + 8f * unit, p)
+            canvas.drawText(msg, rect.centerX(), rect.centerY() + 7f * unit, p)
         }
 
         val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             style = Paint.Style.STROKE
-            strokeWidth = 5f * unit
+            strokeWidth = 3.5f * unit
         }
         canvas.drawRect(rect, border)
         val attr = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(230, 255, 255, 255)
-            textSize = 16f * unit
+            textSize = 13f * unit
         }
         canvas.drawText(
             MapTileRepository.attribution(model.mapLayer),
-            rect.left + 8f * unit,
-            rect.bottom - 7f * unit,
+            rect.left + 6f * unit,
+            rect.bottom - 5f * unit,
             attr
         )
     }
