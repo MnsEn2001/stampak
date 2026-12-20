@@ -154,9 +154,20 @@ private fun StampakApp() {
         }
     }
 
+    val isThai = settings.language == AppLanguage.TH
     val sampleModel = remember(settings.language, settings.datePattern, settings.timePattern, settings.yearEra) {
         StampFormat.withTimestamp(
-            model = StampModel(caption = if (settings.language == AppLanguage.TH) "ตัวอย่างรูปแบบแสตมป์" else "Stamp template preview"),
+            model = StampModel(
+                title = if (isThai) "กรุงเทพมหานคร" else "Bangkok",
+                place = if (isThai) "ประเทศไทย" else "Thailand",
+                caption = if (isThai) "ตัวอย่างรูปแบบแสตมป์" else "Stamp template preview",
+                // พิกัดเดโมสำหรับภาพตัวอย่างเท่านั้น ไม่ถูกบันทึกลงเทมเพลตหรือภาพจริง
+                latText = "13.75633",
+                lngText = "100.50177",
+                lat = 13.75633,
+                lng = 100.50177,
+                zoom = 12
+            ),
             millis = System.currentTimeMillis(),
             language = settings.language,
             datePattern = settings.datePattern,

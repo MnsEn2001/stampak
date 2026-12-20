@@ -37,6 +37,34 @@ object MapCoordinates {
         return y.coerceIn(0, n - 1)
     }
 
+    /**
+     * รายชื่อกระเบื้องรอบจุดที่ต้องการ รวมแผ่นกลางและเพื่อนบ้าน radius ชั้น
+     * ค่าเริ่มต้น radius = 1 จึงได้กริด 3×3 สำหรับตรวจ/โหลดล่วงหน้ารอบตำแหน่งที่กำหนด
+     * พิกัด x จะวนข้ามเส้นวันที่ และพิกัด y ถูกจำกัดไม่ให้หลุดขอบแผนที่
+     */
+    fun tileWindow(
+        lat: Double,
+        lng: Double,
+        zoom: Int,
+        layer: MapLayer,
+        radius: Int = 1
+    ): List<TileCoord> {
+        val safeRadius = radius.coerceIn(0, 3)
+        val n = 1 shl zoom
+        val centerX = toTileX(lng, zoom)
+        val centerY = toTileY(lat, zoom)
+        return (-safeRadius..safeRadius).flatMap { dy ->
+            (-safeRadius..safeRadius).map { dx ->
+                TileCoord(
+                    layer = layer,
+                    z = zoom,
+                    x = Math.floorMod(centerX + dx, n),
+                    y = (centerY + dy).coerceIn(0, n - 1)
+                )
+            }
+        }
+    }
+
     /** ตำแหน่งของพิกัดบนภาพกระเบื้องขนาด tileSize หน่วยเป็นพิกเซล */
     fun toWorldPixel(lat: Double, lng: Double, zoom: Int, tileSize: Int = 256): Pair<Double, Double> {
         val n = (1 shl zoom).toDouble()

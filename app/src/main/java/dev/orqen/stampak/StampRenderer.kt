@@ -70,23 +70,31 @@ fun StampPreview(
         if (model.mapVisible && model.hasCoordinates) {
             val repository = MapTileRepository(context)
             val zoom = model.zoom.coerceIn(3, 18)
-            val centerX = MapCoordinates.toTileX(model.lng, zoom)
-            val centerY = MapCoordinates.toTileY(model.lat, zoom)
-            // ตรวจกระเบื้องรอบจุดด้วย ไม่ใช่แค่แผ่นกลาง เพื่อไม่ให้ขอบแผนที่ขาดค้างเมื่อเลื่อนหรือซูม
-            val cacheIncomplete = (-1..1).any { dy ->
-                (-1..1).any { dx ->
-                    repository.cached(zoom, centerX + dx, centerY + dy, model.mapLayer) == null
-                }
+            // ตรวจกระเบื้องรอบจุดเป็นกริด 3×3 ไม่ใช่แค่แผ่นกลาง
+            // เพื่อไม่ให้ขอบแผนที่ขาดค้างเมื่อเลื่อนหรือซูม และโหลดล่วงหน้าครบก่อนวาดซ้ำ
+            val neighborhood = MapCoordinates.tileWindow(
+                lat = model.lat,
+                lng = model.lng,
+                zoom = zoom,
+                layer = model.mapLayer,
+                radius = 1
+            )
+            fun hasMissingTiles(): Boolean = neighborhood.any { tile ->
+                repository.cached(tile.z, tile.x, tile.y, tile.layer) == null
             }
-            if (cacheIncomplete) {
+            if (hasMissingTiles()) {
                 var attempt = 0
                 while (attempt < 3) {
+                    withContext(Dispatchers.Default) {
+                        runCatching { repository.preloadBlocking(neighborhood, timeoutMillis = 4_500) }
+                    }
+                    currentCoroutineContext().ensureActive()
                     val bitmap = draw(networkMap = true)
                     currentCoroutineContext().ensureActive()
                     if (bitmap != null) rendered = bitmap
-                    if (repository.cached(zoom, centerX, centerY, model.mapLayer) != null) break
+                    if (!hasMissingTiles()) break
                     attempt++
-                    if (attempt < 3) delay(2000)
+                    if (attempt < 3) delay(750)
                 }
             }
         }

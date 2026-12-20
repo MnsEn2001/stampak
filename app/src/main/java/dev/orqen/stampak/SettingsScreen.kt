@@ -1,5 +1,6 @@
 package dev.orqen.stampak
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,12 +16,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +56,7 @@ fun SettingsScreen(
     fun nextFormat() = ExportFormat.values()[(settings.exportFormat.ordinal + 1) % ExportFormat.values().size]
     fun nextResolution() = ExportResolution.values()[(settings.exportResolution.ordinal + 1) % ExportResolution.values().size]
     fun nextTemplate() = templates[(templates.indexOfFirst { it.id == settings.defaultTemplateId } + 1).coerceAtLeast(0) % templates.size]
+    var confirmReset by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -75,7 +84,13 @@ fun SettingsScreen(
             OptionRow(if (th) "รูปแบบเวลา" else "Time format", if (th) settings.timePattern.labelTh else settings.timePattern.labelEn) {
                 onSettingsChanged(settings.copy(timePattern = nextTime()))
             }
-            OptionRow(if (th) "ปี พ.ศ. / ค.ศ." else "Year era", if (settings.yearEra == YearEra.BE) "พ.ศ." else "ค.ศ.") {
+            OptionRow(
+                if (th) "ปี พ.ศ. / ค.ศ." else "Year era",
+                when (settings.yearEra) {
+                    YearEra.BE -> if (th) "พ.ศ." else "B.E."
+                    YearEra.CE -> if (th) "ค.ศ." else "C.E."
+                }
+            ) {
                 onSettingsChanged(settings.copy(yearEra = if (settings.yearEra == YearEra.BE) YearEra.CE else YearEra.BE))
             }
             }
@@ -98,25 +113,32 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.weight(1f)
                         )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = "${settings.exportQuality}%",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        StampakPill(
+                            text = "${settings.exportQuality}%",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
                     }
                     Slider(
                         value = settings.exportQuality.toFloat(),
                         onValueChange = { onSettingsChanged(settings.copy(exportQuality = it.toInt())) },
                         valueRange = 50f..100f
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (th) "50% • ประหยัดพื้นที่" else "50% • Smaller file",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        Text(
+                            text = if (th) "100% • คมชัดสูงสุด" else "100% • Best quality",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
             }
             OptionRow(if (th) "เทมเพลตเริ่มต้น" else "Default template", nextTemplateIf(settings, templates).name(settings.language)) {
@@ -182,16 +204,61 @@ fun SettingsScreen(
         }
         item {
             OutlinedButton(
-                onClick = { onSettingsChanged(AppSettings(language = settings.language)) },
+                onClick = { confirmReset = true },
                 modifier = Modifier.fillMaxWidth().height(50.dp),
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error
+                )
             ) {
                 Text(
                     text = if (th) "คืนค่าเริ่มต้นการตั้งค่า" else "Reset settings",
-                    style = MaterialTheme.typography.labelLarge
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
+    }
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = {
+                Text(
+                    text = if (th) "คืนค่าการตั้งค่าทั้งหมด?" else "Reset all settings?",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = if (th) {
+                        "รายการที่ตั้งไว้จะกลับเป็นค่าเริ่มต้น แต่ภาพที่บันทึกและเทมเพลตของคุณยังอยู่ครบ"
+                    } else {
+                        "Your preferences return to defaults. Saved photos and your templates stay intact."
+                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    onSettingsChanged(AppSettings(language = settings.language))
+                }) {
+                    Text(
+                        text = if (th) "คืนค่าเริ่มต้น" else "Reset",
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) {
+                    Text(if (th) "ยกเลิก" else "Cancel")
+                }
+            }
+        )
     }
 }
 
@@ -202,11 +269,8 @@ private fun nextTemplateIf(settings: AppSettings, templates: List<StampTemplate>
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(20.dp)
     Column(Modifier.fillMaxWidth()) {
-        Text(
+        StampakSectionLabel(
             text = title,
-            color = MaterialTheme.colorScheme.secondary,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
         )
         Column(
@@ -243,19 +307,11 @@ private fun OptionRow(label: String, value: String, onClick: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall
             )
         }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
-        ) {
-            Text(
-                text = "เปลี่ยน",
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
+        StampakPill(
+            text = "เปลี่ยน",
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        )
     }
 }
 

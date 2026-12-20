@@ -133,6 +133,62 @@ class StampCoreTest {
     }
 
     @Test
+    fun tileWindowCoversThreeByThreeAroundCenter() {
+        val zoom = 12
+        val window = MapCoordinates.tileWindow(
+            lat = 13.7563,
+            lng = 100.5018,
+            zoom = zoom,
+            layer = MapLayer.STREET,
+            radius = 1
+        )
+        val centerX = MapCoordinates.toTileX(100.5018, zoom)
+        val centerY = MapCoordinates.toTileY(13.7563, zoom)
+
+        assertEquals(9, window.size)
+        assertEquals(9, window.distinct().size)
+        assertTrue(window.all { it.z == zoom && it.layer == MapLayer.STREET })
+        assertTrue(window.any { it.x == centerX && it.y == centerY })
+        assertEquals(centerX - 1, window.minOf { it.x })
+        assertEquals(centerX + 1, window.maxOf { it.x })
+        assertEquals(centerY - 1, window.minOf { it.y })
+        assertEquals(centerY + 1, window.maxOf { it.y })
+    }
+
+    @Test
+    fun tileWindowWrapsAcrossDateLineAtLowZoom() {
+        val zoom = 3
+        val window = MapCoordinates.tileWindow(
+            lat = 0.0,
+            lng = 179.9,
+            zoom = zoom,
+            layer = MapLayer.HYBRID
+        )
+
+        assertEquals(9, window.size)
+        assertTrue(window.any { it.x == 0 })
+        assertTrue(window.all { it.x in 0 until (1 shl zoom) })
+        assertTrue(window.all { it.y in 0 until (1 shl zoom) })
+        assertEquals(zoom, window.first().z)
+    }
+
+    @Test
+    fun tileWindowClampsLatitudeAtMapEdge() {
+        val zoom = 3
+        val window = MapCoordinates.tileWindow(
+            lat = 85.0,
+            lng = 0.0,
+            zoom = zoom,
+            layer = MapLayer.SATELLITE,
+            radius = 1
+        )
+
+        assertEquals(9, window.size)
+        assertTrue(window.all { it.y >= 0 })
+        assertTrue(window.any { it.y == 0 })
+    }
+
+    @Test
     fun scalingKeepsAspectRatio() {
         val fullHd = PhotoRepository.scaledTargetSize(4000, 3000, ExportResolution.FULL_HD)
         assertEquals(1920, fullHd.first)

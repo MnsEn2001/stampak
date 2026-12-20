@@ -116,6 +116,20 @@ fun GalleryScreen(
                     )
                 },
                 singleLine = true,
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        Text(
+                            text = "ล้าง",
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { query = "" }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else null,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.weight(1f)
             )
@@ -131,26 +145,58 @@ fun GalleryScreen(
             }
         }
         Row(
-            modifier = Modifier.padding(vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             GalleryFilterPill(text = "ตามเวลาถ่าย", selected = !newestEdited) { newestEdited = false }
             GalleryFilterPill(text = "ตามเวลาแก้ไข", selected = newestEdited) { newestEdited = true }
-            Spacer(Modifier.weight(1f))
-            TextButton(onClick = onImport) {
-                Text("นำเข้าภาพ", style = MaterialTheme.typography.labelLarge)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = when {
+                    photos.isEmpty() -> "ยังไม่มีภาพในคลัง"
+                    query.isBlank() -> "ภาพทั้งหมด ${photos.size} ภาพ • เรียงตาม${if (newestEdited) "เวลาแก้ไข" else "เวลาถ่าย"}"
+                    else -> "พบ ${filtered.size} จาก ${photos.size} ภาพ"
+                },
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            TextButton(
+                onClick = onImport,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "+ นำเข้าภาพ",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
         }
         message?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.secondary,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 12.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = it,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
         }
         if (filtered.isEmpty()) {
+            val hasPhotos = photos.isNotEmpty()
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(
                     modifier = Modifier.padding(24.dp),
@@ -158,19 +204,30 @@ fun GalleryScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "ยังไม่มีภาพที่บันทึกไว้",
+                        text = if (hasPhotos) "ไม่พบภาพที่ตรงกับคำค้น" else "ยังไม่มีภาพที่บันทึกไว้",
                         color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "ภาพที่ถ่ายหรือนำเข้าจะแสดงที่นี่",
+                        text = if (hasPhotos) {
+                            "ลองค้นหาด้วยชื่อสถานที่ วันที่ หรือข้อความอื่น"
+                        } else {
+                            "ภาพที่ถ่ายหรือนำเข้าจะแสดงที่นี่"
+                        },
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(4.dp))
-                    Button(onClick = onImport, shape = RoundedCornerShape(12.dp)) {
-                        Text("นำเข้าภาพ")
+                    if (hasPhotos) {
+                        OutlinedButton(onClick = { query = "" }, shape = RoundedCornerShape(50)) {
+                            Text("ล้างคำค้น")
+                        }
+                    } else {
+                        Button(onClick = onImport, shape = RoundedCornerShape(12.dp)) {
+                            Text("นำเข้าภาพ")
+                        }
                     }
                 }
             }
